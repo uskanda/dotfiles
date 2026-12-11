@@ -1,0 +1,20 @@
+# 読み上げ通知の英単語の読み（claude-notify-kana が読む）。1 行に「英単語<TAB>カタカナ」。
+# 照合は綴りどおり、次に大文字小文字を無視して行う。足すときはスキル notify-kana を使う。
+# 2〜6 文字の大文字の略語（API、PR）は辞書が無くても 1 文字ずつ読むので、別の読みにしたいときだけ書く。
+Claude	クロード
+GitHub	ギットハブ
+GitLab	ギットラボ
+VOICEVOX	ボイスボックス
+chezmoi	シェモア
+dotfiles	ドットファイルズ
+uskn-harness	ユースケンハーネス
+trellis	トレリス
+OpenSpec	オープンスペック
+Kubernetes	クバネティス
+Docker	ドッカー
+colima	コリマ
+WezTerm	ウェズターム
+macOS	マックオーエス
+npm	エヌピーエム
+pnpm	ピーエヌピーエム
+nginx	エンジンエックス

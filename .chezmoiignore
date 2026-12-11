@@ -71,6 +71,8 @@ openspec
 # 読み上げ通知（claude-notify 一式、VOICEVOX のインストーラ、.config/claude-notify/）は、
 # Linux / macOS / WSL では uskn-harness のプラグイン uskn-notify が ~/.local/bin へ symlink する。
 # ここで除外しないと、chezmoi が sync の symlink を実ファイルで上書きする。Windows には凍結した写しを配る。
+# 例外は読み上げの辞書 .config/claude-notify/kana-dict.tsv で、これは全 OS に配る。claude-notify-kana が読み、
+# スキル notify-kana がソースの dot_config/claude-notify/kana-dict.tsv に読みを書き足す。
 {{ if ne .chezmoi.os "windows" }}
 .local/bin/claude-notify
 .local/bin/claude-notify-hook
@@ -78,7 +80,8 @@ openspec
 .local/bin/claude-notify-daemon
 .local/bin/claude-notify-ntfy-sub
 .local/bin/install-voicevox-engine
-.config/claude-notify/
+.config/claude-notify/*
+!.config/claude-notify/kana-dict.tsv
 .local/bin/claude-notify.ps1
 .local/bin/install-voicevox-engine.ps1
 .local/bin/chezmoi-merge.ps1
