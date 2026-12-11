@@ -1012,6 +1012,7 @@ VOICEVOX ENGINE、macOSの受信の常駐（devcontainerとSSHからの発話）
 - `config.env` は、もう `config.env.tmpl` から描画しない（Windowsを除く）。既存の端末では、描画済みのファイルがそのまま残る。新しい端末では手で書く
 - macOSで受信のLaunchAgentを入れていた端末は、syncがLaunchAgentを入れ直すので、そのまま移る
 - `./setup` の `INSTALL_VOICEVOX` と `INSTALL_NOTIFY_DAEMON` は廃止した
+- 読み上げの辞書 `dot_config/claude-notify/kana-dict.tsv` は全OSに配る。発話の前に、英単語をこの辞書のカタカナへ置き換える。辞書に無い語は、`install-kanalizer` を入れた端末で推定し、気になった語はスキル `notify-kana` で辞書に足す
 
 Windows での発話（env1 / env2 / env3）
 -----------------------------

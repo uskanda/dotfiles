@@ -160,7 +160,8 @@ Linux / macOS / WSL の `~/.claude`（settings.json、スキル、プラグイ�
 - Claude Code の設定・スキル・hook の変更は、ハーネスへの PR で行う。共有する settings.json の値はハーネスの設定断片 `templates/user/settings.json`、端末だけの値は `~/.config/uskn-harness/settings.json`（リポジトリ外）。
 - [.chezmoiignore](.chezmoiignore) は Windows 以外で `.claude/` と通知のコマンドを丸ごと除外している。この除外が chezmoi と sync の境界で、外すと chezmoi が sync の symlink を実ファイルで上書きする。
 - ハーネスへ移したものの旧コピーは [run_onchange_before_remove-migrated-claude-skills.sh.tmpl](run_onchange_before_remove-migrated-claude-skills.sh.tmpl) が消す（実ファイルだけ、symlink は残す）。`.chezmoiremove` は apply のたびに sync の symlink まで消すので、この用途には使わない。
-- Windows ネイティブはハーネスの対象外。`dot_claude/settings.json.tmpl`、`dot_claude/skills/set-workspace-theme/`、通知のコマンド、`dot_config/claude-notify/` は Windows だけに配る**凍結した写し**で、中身の変更はハーネス側で行う。
+- Windows ネイティブはハーネスの対象外。`dot_claude/settings.json.tmpl`、`dot_claude/skills/set-workspace-theme/`、通知のコマンド、`dot_config/claude-notify/`（`kana-dict.tsv` を除く）は Windows だけに配る**凍結した写し**で、中身の変更はハーネス側で行う。
+- 読み上げの辞書 [dot_config/claude-notify/kana-dict.tsv](dot_config/claude-notify/kana-dict.tsv) だけは全 OS に配る。ハーネスの `claude-notify-kana` が発話の前に英単語をこの読みへ置き換え、スキル `notify-kana` がこのソースに行を書き足す。
 - dotfiles でしか使わないスキル（chezmoi-merge、sync-claude-settings）と PowerShell の許可は、リポジトリ直下の [.claude/](.claude/)（プロジェクト層）に置く。chezmoi はソースの `.` で始まる名前を配らないので `$HOME` には出ない。
 - ローカル LLM（lmstudio / ollama / opencode）と Fusion MCP は、端末の構成として dotfiles に残す。
 
