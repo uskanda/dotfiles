@@ -19,6 +19,7 @@ NOTIFY="$HOME/.local/bin/claude-notify"
 LABEL="com.claude.notify-ntfy-sub"
 PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
 
+# shellcheck source=/dev/null  # per-machine, written by the user
 [ -f "$CONFIG_ENV" ] && . "$CONFIG_ENV"
 
 run() {

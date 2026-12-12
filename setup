@@ -229,8 +229,8 @@ if [[ "$OSTYPE" == "darwin"* ]]; then
     fi
 fi
 
-# Spoken notifications (claude-notify), the VOICEVOX engine and the notify receivers now come from
-# uskn-harness: `chezmoi apply` runs `uskn-harness sync`, which links them into ~/.local/bin. The receivers
-# and the engine stay opt-in; see plugins/uskn-notify/README.md in uskn-harness for
-# `claude-notify-daemon install`, `claude-notify-ntfy-sub install` and `install-voicevox-engine`.
+# Spoken notifications (claude-notify) come from the dotfiles: `chezmoi apply` puts the commands in
+# ~/.local/bin and the hook plugin in ~/.claude/skills/claude-notify. The VOICEVOX engine, kanalizer and the
+# receivers stay opt-in; see "読み上げ通知" in README.md for `install-voicevox-engine`, `install-kanalizer`,
+# `claude-notify-daemon install` and `claude-notify-ntfy-sub install`.
         

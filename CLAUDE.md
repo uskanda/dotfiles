@@ -155,15 +155,31 @@ bash 版 + PowerShell 版の対で、判定ロジックを揃えて差分を最�
 
 ## Claude Code と AI 関連の設定は uskn-harness が配る
 
-Linux / macOS / WSL の `~/.claude`（settings.json、スキル、プラグイン、ユーザー層の CLAUDE.md）と読み上げ通知（claude-notify 一式）は [uskn-harness](https://github.com/uskanda/uskn-harness) が配る（同リポジトリの ADR-0006）。dotfiles の役割は、[run_after_uskn-harness.sh.tmpl](run_after_uskn-harness.sh.tmpl) で導入と `uskn-harness sync` を `chezmoi apply` のたびに呼ぶことだけ。
+Linux / macOS / WSL の `~/.claude`（settings.json、スキル、ユーザー層の CLAUDE.md）は [uskn-harness](https://github.com/uskanda/uskn-harness) が置く。dotfiles は [run_after_uskn-harness.sh.tmpl](run_after_uskn-harness.sh.tmpl) でハーネスを導入するだけ。
 
-- Claude Code の設定・スキル・hook の変更は、ハーネスへの PR で行う。共有する settings.json の値はハーネスの設定断片 `templates/user/settings.json`、端末だけの値は `~/.config/uskn-harness/settings.json`（リポジトリ外）。
-- [.chezmoiignore](.chezmoiignore) は Windows 以外で `.claude/` と通知のコマンドを丸ごと除外している。この除外が chezmoi と sync の境界で、外すと chezmoi が sync の symlink を実ファイルで上書きする。
-- ハーネスへ移したものの旧コピーは [run_onchange_before_remove-migrated-claude-skills.sh.tmpl](run_onchange_before_remove-migrated-claude-skills.sh.tmpl) が消す（実ファイルだけ、symlink は残す）。`.chezmoiremove` は apply のたびに sync の symlink まで消すので、この用途には使わない。
-- Windows ネイティブはハーネスの対象外。`dot_claude/settings.json.tmpl`、`dot_claude/skills/set-workspace-theme/`、通知のコマンド、`dot_config/claude-notify/`（`kana-dict.tsv` を除く）は Windows だけに配る**凍結した写し**で、中身の変更はハーネス側で行う。
-- 読み上げの辞書 [dot_config/claude-notify/kana-dict.tsv](dot_config/claude-notify/kana-dict.tsv) だけは全 OS に配る。ハーネスの `claude-notify-kana` が発話の前に英単語をこの読みへ置き換え、スキル `notify-kana` がこのソースに行を書き足す。
+- Claude Code の設定・スキルの変更は、ハーネスへの PR で行う。
+- [.chezmoiignore](.chezmoiignore) は Windows 以外で `.claude/` を除外し、読み上げ通知の 2 つ（`skills/claude-notify`、`skills/notify-kana`）だけを通している。除外を外すと、chezmoi がハーネスの置いた settings.json やスキルを上書きする。
+- ハーネスへ移したものの旧コピーは [run_onchange_before_remove-migrated-claude-skills.sh.tmpl](run_onchange_before_remove-migrated-claude-skills.sh.tmpl) が消した（実ファイルだけ、symlink は残す）。中の通知コマンドの行は、ハーネス時代の名残。before スクリプトなので、再実行されても同じ apply の中で chezmoi が通知コマンドを置き直す。**このファイルを編集するとスキル名の一覧に当たる実ディレクトリが再び消えるので、触るなら影響を確かめること。**
+- Windows ネイティブはハーネスの対象外。`dot_claude/settings.json.tmpl`（通知の hook 入り）と `dot_claude/skills/set-workspace-theme/` は Windows だけに配る**凍結した写し**。
 - dotfiles でしか使わないスキル（chezmoi-merge、sync-claude-settings）と PowerShell の許可は、リポジトリ直下の [.claude/](.claude/)（プロジェクト層）に置く。chezmoi はソースの `.` で始まる名前を配らないので `$HOME` には出ない。
 - ローカル LLM（lmstudio / ollama / opencode）と Fusion MCP は、端末の構成として dotfiles に残す。
+
+## 読み上げ通知（claude-notify）は dotfiles が持つ
+
+Claude Code の確認待ちと turn の終わりを読み上げる一式は、**dotfiles が責務を持つ**（2026-12 にハーネスの新版から外れたため、ハーネスのプラグイン uskn-notify から取り戻した）。全 OS で `chezmoi apply` だけで揃う。
+
+- コマンドは [dot_local/bin/](dot_local/bin/) の `claude-notify*`、`claude-notify.ps1`、`install-voicevox-engine`、`install-kanalizer`。`claude-notify.ps1` は WSL にも配る（WSL の `claude-notify` が interop で隣の `.ps1` を起動する）。
+- **hook は settings.json に書かない。** [dot_claude/skills/claude-notify/](dot_claude/skills/claude-notify/) は skills-dir プラグイン（`.claude-plugin/plugin.json` + `hooks/hooks.json`）で、Claude Code が `claude-notify@skills-dir` として読み込む。settings.json はハーネスが置くファイルなので、そこへ書き足すとハーネスの更新と衝突する。hook のコマンドは `~/.local/bin/claude-notify-hook` を絶対パスで呼ぶ（devcontainer が Mac の `~/.claude` と `~/.local/bin` を同じ絶対パスで bind-mount するため）。
+- **Windows にはプラグインを配らない。** Windows は凍結した settings.json.tmpl が同じ hook を持っているので、配ると二重に鳴る。
+- **ローカルの再生は 1 件ずつ。** 複数セッションの完了・nag・受信デーモンが同時に `claude-notify` を呼ぶため、`/tmp/claude-notify-<uid>.lock`（mkdir のロック。中に保持者の PID）で再生を直列化している。触るときの注意:
+  - **`flock` に置き換えないこと。** macOS には無い。mkdir は macOS / Linux / Git Bash のどこでも原子的。
+  - **置き場を `$TMPDIR` にしないこと。** macOS では LaunchAgent（受信デーモン）とターミナルで `$TMPDIR` が違い、別々のロックになる。
+  - **待ちは打ち切る**（`CLAUDE_NOTIFY_LOCK_WAIT`、既定 120 秒）。打ち切ったら重なってでも鳴らす。通知が消えるより重なる方がましなため。
+  - 同じ文面を `CLAUDE_NOTIFY_DEDUP_SEC`（既定 5 秒）以内に鳴らし終えていたら黙る。古いハーネスの checkout が uskn-notify を symlink し続けている端末で hook が二重に走っても、1 回で済む。
+  - 中継（SSH / devcontainer → デーモン、ntfy）はロックの外。鳴らす側の `claude-notify` がロックを取る。
+- **一時 WAV の `mktemp` は X を末尾に置くこと。** BSD mktemp（macOS）は `.wav` のような接尾辞が続くと X を置き換えず、毎回同じ名前になって 2 件目が `say` に落ちる。afplay は RIFF ヘッダで形式を読むので拡張子は要らない。
+- 読み上げの辞書 [dot_config/claude-notify/kana-dict.tsv](dot_config/claude-notify/kana-dict.tsv) は、`claude-notify-kana` が発話の前に英単語をこの読みへ置き換えるのに使う。スキル `notify-kana` がこのソースに行を書き足す。
+- `~/.config/claude-notify/config.env`（中継の設定と token）は Windows 以外では chezmoi が描画しない。端末ごとに手で書く。
 
 ## プラットフォーム別の構成
 

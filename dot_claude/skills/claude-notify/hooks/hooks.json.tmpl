@@ -1,0 +1,38 @@
+{{- /* The hooks call the commands chezmoi puts in ~/.local/bin by absolute path, not through ${CLAUDE_PLUGIN_ROOT}:
+       the commands live in ~/.local/bin (the opt-in installers and LaunchAgents name that path), and a devcontainer
+       that bind-mounts the Mac's ~/.claude and ~/.local/bin sees them at the same absolute path. */ -}}
+{{- $hook := printf "%s/.local/bin/claude-notify-hook" .chezmoi.homeDir | quote -}}
+{
+  "hooks": {
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": {{ printf "%s notification" $hook | toJson }}
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": {{ printf "%s stop" $hook | toJson }}
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": {{ printf "%s done" $hook | toJson }}
+          }
+        ]
+      }
+    ]
+  }
+}
