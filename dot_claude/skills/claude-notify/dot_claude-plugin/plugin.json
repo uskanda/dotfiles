@@ -1,0 +1,8 @@
+{
+  "name": "claude-notify",
+  "description": "Spoken notifications for Claude Code: a hook on Notification, UserPromptSubmit and Stop runs ~/.local/bin/claude-notify-hook, which speaks on the machine in front of you (VOICEVOX, then the OS voice) or relays from a remote session. Distributed by the dotfiles (chezmoi).",
+  "version": "0.2.0",
+  "author": { "name": "uskanda" },
+  "repository": "https://github.com/uskanda/dotfiles",
+  "license": "MIT"
+}

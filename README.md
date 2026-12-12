@@ -557,12 +557,12 @@ dotfilesが持つのは、ハーネスを導入してsyncを呼ぶ `run_after_us
 | `~/.claude/settings.json` | ハーネスのsyncが設定断片をマージする | 設定断片はハーネスの `templates/user/settings.json` |
 | 端末ごとの上書き（以前の `[data.claude] model`） | ユーザーが書く | `~/.config/uskn-harness/settings.json`（端末別設定） |
 | スキル、プラグイン、ユーザー層の `CLAUDE.md` | ハーネスのsyncがsymlinkとコピーを置く | ハーネスの `skills/`、`plugins/`、`templates/user/` |
-| 読み上げ通知（claude-notify一式） | ハーネスのプラグインuskn-notify | 下の「読み上げ通知」 |
+| 読み上げ通知（claude-notify一式） | dotfiles（chezmoi） | `dot_local/bin/`、`dot_claude/skills/claude-notify/`。下の「読み上げ通知」 |
 | chezmoi-merge、sync-claude-settings | このリポジトリのプロジェクト層 | `.claude/skills/`（chezmoiは先頭が `.` の名前を配らない） |
 | PowerShellのchezmoi系の許可 | このリポジトリのプロジェクト層 | `.claude/settings.json` |
 
 - settings.jsonの設定断片のキーは、syncのたびにハーネスの値へ戻る。`/model` や `/effort` で変えた値は、次の `chezmoi apply` までしか残らない。残したい値は端末別設定に書く
-- `.chezmoiignore` は、Windows以外で `.claude/` と通知のコマンドを丸ごと除外する。除外が漏れると、chezmoiがsyncのsymlinkを実ファイルで上書きする
+- `.chezmoiignore` は、Windows以外で `.claude/` を除外し、読み上げ通知の `skills/claude-notify` と `skills/notify-kana` だけを通す。除外が漏れると、chezmoiがハーネスの置いたファイルを上書きする
 - dotfilesが以前置いたコピーは、`run_onchange_before_remove-migrated-claude-skills.sh.tmpl` が消す。消すのは実ファイルと実ディレクトリだけで、syncのsymlinkは残す。`.chezmoiremove` はapplyのたびに消すので使わない
 - ずれの確認は `uskn-harness doctor`、適用前の確認は `uskn-harness sync --dry-run` で行う
 
@@ -1004,23 +1004,85 @@ tail -f ~/.colima/tunnel-events.log   # トンネルの切断・再接続ログ
 
 読み上げ通知
 -----------------------------
-Claude Codeの確認待ちとturnの終わりを読み上げる `claude-notify` 一式は、uskn-harnessのプラグインuskn-notifyへ移した。
-Linux、macOS、WSLでは、`chezmoi apply` の最後のsyncが、コマンドを `~/.local/bin` にsymlinkする。
-VOICEVOX ENGINE、macOSの受信の常駐（devcontainerとSSHからの発話）、ntfyの購読は、どれもopt-inのままである。
-入れ方と `~/.config/claude-notify/config.env` のキーは、ハーネスの `plugins/uskn-notify/README.md` にある。
+Claude Codeが確認を求めたときとturnを終えたときに、目の前のマシンが「<リポジトリ名>の作業が完了しました」のように読み上げる。
+VOICEVOX ENGINEが `localhost:50021` で応答すればVOICEVOXで、無ければOSの音声（macOSは `say`、WindowsはSAPI5）で話す。
+一式はdotfilesが配る。`chezmoi apply` だけで、コマンドが `~/.local/bin` に、hookが `~/.claude/skills/claude-notify` に入る。
 
-- `config.env` は、もう `config.env.tmpl` から描画しない（Windowsを除く）。既存の端末では、描画済みのファイルがそのまま残る。新しい端末では手で書く
-- macOSで受信のLaunchAgentを入れていた端末は、syncがLaunchAgentを入れ直すので、そのまま移る
-- `./setup` の `INSTALL_VOICEVOX` と `INSTALL_NOTIFY_DAEMON` は廃止した
-- 読み上げの辞書 `dot_config/claude-notify/kana-dict.tsv` は全OSに配る。発話の前に、英単語をこの辞書のカタカナへ置き換える。辞書に無い語は、`install-kanalizer` を入れた端末で推定し、気になった語はスキル `notify-kana` で辞書に足す
+| もの | 役割 |
+| --- | --- |
+| `~/.claude/skills/claude-notify/` | skills-dir プラグイン。Notification で `claude-notify-hook notification`、UserPromptSubmit で `stop`、Stop で `done` を呼ぶ。settings.json には書かない（Windowsを除く） |
+| `claude-notify-hook` | hookのJSONから話す内容を決め、`claude-notify` と `claude-notify-nag` を呼ぶ |
+| `claude-notify [message]` | 読み上げる。macOSはVOICEVOX→`say`。WSLとGit Bashは、Windows側の `claude-notify.ps1`（VOICEVOX→SAPI）へ渡す。SSHとdevcontainerからは、目の前のマシンの受信デーモン→ntfy→ベルの順に中継する |
+| `claude-notify-nag` | 返事があるまで `CLAUDE_NAG_INTERVAL` 秒（既定600）ごとに催促する |
+| `claude-notify-daemon`、`claude-notify-ntfy-sub` | 中継の受け手（opt-in） |
+| `claude-notify-kana [message]` | 英単語をカタカナにする。`claude-notify` が発話の前に通す |
+| `install-voicevox-engine`、`install-kanalizer` | VOICEVOX ENGINE（macOS、約1.8GB）とkanalizerを入れる（opt-in） |
+
+### 同時に鳴ったとき
+
+複数のセッションの完了、nagの催促、中継の受信が重なっても、ローカルの再生は1件ずつ順に鳴る（`/tmp/claude-notify-<uid>.lock`）。
+同じ文面を5秒以内に鳴らし終えていたら、2回目は鳴らさない。
+
+| 環境変数 | 既定 | 意味 |
+| --- | --- | --- |
+| `CLAUDE_NOTIFY_LOCK_WAIT` | 120 | 前の発話を待つ秒数。過ぎたら重なってでも鳴らす |
+| `CLAUDE_NOTIFY_DEDUP_SEC` | 5 | 同じ文面を黙らせる秒数。0で無効 |
+| `VOICEVOX_URL` / `VOICEVOX_SPEAKER` / `VOICEVOX_QUERY_TIMEOUT` | `http://localhost:50021` / 8 / 20 | VOICEVOXの接続先、話者、1リクエストのタイムアウト |
+
+### opt-inのもの
+
+```sh
+install-voicevox-engine           # VOICEVOX ENGINE を localhost:50021 で常駐（macOS）
+install-kanalizer                 # 辞書に無い英単語の読みを推定する kanalizer（~/.local/share/claude-notify/venv）
+claude-notify-daemon install      # LaunchAgent com.claude.notify-daemon：SSH と devcontainer からの中継を受ける（macOS）
+claude-notify-ntfy-sub install    # LaunchAgent com.claude.notify-ntfy-sub：CLAUDE_NTFY_URL を設定するまで待機（macOS）
+```
+
+受信のLaunchAgentは `~/.local/bin/<command>` を指す。コマンドを更新したら `claude-notify-daemon install` を叩き直すと、動いている受信も新しくなる。
+
+### 中継の設定
+
+`~/.config/claude-notify/config.env` は端末ごとに手で書く（Windowsを除き、chezmoiは描画しない）。無ければ、そのマシンで鳴らすだけで中継はしない。値を空にすると、その経路は使わない。
+
+```sh
+CLAUDE_NOTIFY_TOKEN="..."         # 受信デーモンと共有する token
+CLAUDE_NOTIFY_DAEMON_URL=""       # 空なら環境から決める（host.docker.internal、SSH の RemoteForward）
+CLAUDE_NTFY_URL=""                # 自前の ntfy（予備の中継）
+CLAUDE_NTFY_TOPIC=""
+CLAUDE_NTFY_TOKEN=""
+```
+
+### 英単語の読み
+
+VOICEVOXと `say` は、日本語の中の英単語をうまく読めない。そこで `claude-notify` は、話す前に `claude-notify-kana` を通す。英単語ごとに、次のうち最初に決まった読みを使う。
+
+1. 辞書 `~/.config/claude-notify/kana-dict.tsv`（ソースは `dot_config/claude-notify/kana-dict.tsv`）。1行に `単語<TAB>読み`。まず綴りどおり、次に大文字小文字を無視して引く
+2. 2〜6文字の大文字の語は、アルファベットを1文字ずつ読む（`API` → エーピーアイ）
+3. `install-kanalizer` を入れた端末では、kanalizerの推定
+4. どれでも決まらなければ、英字のまま
+
+変な読みの語は、セッションで `/notify-kana Kubernetes` のようにスキル `notify-kana` を呼ぶと、Claudeが辞書に読みを足す。
+
+### 確かめ方
+
+```sh
+claude plugin list               # claude-notify@skills-dir が出る
+claude-notify "テスト"            # このマシンで鳴る
+claude-notify A & claude-notify B & wait   # A が鳴り終わってから B が鳴る
+```
+
+### 経緯
+
+2026-10にuskn-harnessのプラグインuskn-notifyへ移したが、2026-12のハーネスの作り直しで外れたので、dotfilesに戻した。
+古いハーネスのcheckoutがまだ `uskn-harness sync` を走らせている端末では、`~/.claude/skills/uskn-notify` のsymlinkも残っていて、hookが二重に走る。重複は5秒の重複除けで1回になるが、気になるなら `rm ~/.claude/skills/uskn-notify` で外す。
 
 Windows での発話（env1 / env2 / env3）
 -----------------------------
 「目の前のマシン＝音を鳴らすシンク」という Mac と同じ原則で Windows でも鳴らす。
 発話の実体は Windows 共通の `claude-notify.ps1`（VOICEVOX→SAPI5）で、3 環境がこれを共有する。
 
-> env1とenv3（Windowsネイティブ）は、dotfilesが配る凍結した写しで動く。env2（WSL）は、
-> uskn-harnessのsyncがWSLの `~/.local/bin` に `claude-notify` と `claude-notify.ps1` を並べて置く。
+> コマンドはどの環境もdotfilesが配る。env1とenv3（Windowsネイティブ）のhookは、凍結した `settings.json.tmpl` に書いてある。
+> env2（WSL）は、chezmoiがWSLの `~/.local/bin` に `claude-notify` と `claude-notify.ps1` を並べて置く。
 
 ```
 env1 native Win (Git Bash) : hook → claude-notify(bash) → powershell.exe → claude-notify.ps1
@@ -1034,7 +1096,7 @@ env3 Win ← SSH ← Linux     : hook → claude-notify(bash, SSH検出) → :50
 * **依存**: Git for Windows（`curl`/`base64`/`cygpath` 同梱）、**Python 3**（フック/デーモンの
   JSON 処理。`python3` が無くても `python`/`py -3` を自動使用）。VOICEVOX は任意（無ければ SAPI）。
 * **env1（ネイティブ）**: `chezmoi apply` だけで完了。フックは Git Bash で動き、その場で発話。
-* **env2（WSL2）**: WSL 内で `chezmoi apply`（最後の `uskn-harness sync` がコマンドを置く）。`claude-notify` が WSL を検出し `powershell.exe`
+* **env2（WSL2）**: WSL 内で `chezmoi apply`。`claude-notify` が WSL を検出し `powershell.exe`
   経由で、隣に置かれた `claude-notify.ps1` を起動（デーモン/ネットワーク不要）。
   Win11 の WSLg なら `paplay` の通知音はそのまま Windows ミキサーへ流れる。
 * **env3（SSH 受信側＝Windows）**: サーバ側は無改修。Windows で受信デーモンを常駐し、

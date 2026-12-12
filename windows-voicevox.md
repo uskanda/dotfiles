@@ -6,6 +6,10 @@
 > このメモが扱うWindowsネイティブ（env1、env3）は、dotfilesが配る凍結した写しで動く。
 > 写しのフック結線は、Windows用の `dot_claude/settings.json.tmpl` に残っている。
 > Windowsネイティブの移管は、ハーネスのWindows対応のchangeで扱う。
+>
+> **2026-12-12 追記**: ハーネスの作り直しで通知が外れたので、読み上げ通知はdotfilesに戻した（全OS）。
+> コマンドはどのOSでもdotfilesが配る。hookは、Windowsでは `dot_claude/settings.json.tmpl`、それ以外ではskills-dirプラグイン
+> `dot_claude/skills/claude-notify/` が持つ。詳細はREADMEの「読み上げ通知」。
 
 Claude Code の処理完了/確認時の「発声」(VoiceVox TTS) を、Mac に加えて
 Windows 系3環境でも実現する作業の進捗メモ。設計・使い方の本文は

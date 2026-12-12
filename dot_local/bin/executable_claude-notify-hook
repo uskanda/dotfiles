@@ -4,7 +4,7 @@
 # Reads the hook JSON payload on stdin and decides what to speak. The repo name
 # (basename of the git toplevel for the hook's cwd) is prefixed to each message.
 #
-# Wiring (see ~/.claude/settings.json):
+# Wiring (the dotfiles plugin ~/.claude/skills/claude-notify/hooks/hooks.json; Windows: ~/.claude/settings.json):
 #   Notification     -> claude-notify-hook notification
 #   UserPromptSubmit -> claude-notify-hook stop
 #   Stop             -> claude-notify-hook done

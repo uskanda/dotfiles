@@ -69,6 +69,7 @@ stop_loop() {
     # is still blocked in sleep it cannot advance), then reap the orphaned sleep.
     kids="$(pgrep -P "$pid" 2>/dev/null || true)"
     kill "$pid" 2>/dev/null || true
+    # shellcheck disable=SC2015,SC2086  # $kids is a list of PIDs, split on purpose; || true covers both commands
     [ -n "$kids" ] && kill $kids 2>/dev/null || true
   fi
   rm -f "$PIDFILE"

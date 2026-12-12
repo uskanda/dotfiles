@@ -17,8 +17,15 @@
 #                          model load (~13s for a fresh speaker); too low
 #                          silently falls back to `say`. Capped so a wildly
 #                          overloaded host falls back instead of hanging.
+#
+# Playback on this machine is serialized (one utterance at a time) and deduplicated:
+#   CLAUDE_NOTIFY_LOCK_WAIT  default: 120 (sec) — how long to wait for another
+#                            utterance to finish before speaking anyway
+#   CLAUDE_NOTIFY_DEDUP_SEC  default: 5 (sec) — the same message spoken this
+#                            recently is skipped (0 disables)
 
 # Load optional transport config (案1/案2). Empty values disable that path.
+# shellcheck source=/dev/null  # per-machine, written by the user
 [ -f "$HOME/.config/claude-notify/config.env" ] && . "$HOME/.config/claude-notify/config.env"
 
 # Self-locate so the sibling claude-notify.ps1 (Windows speaker) is findable even
@@ -30,6 +37,20 @@ MESSAGE="${1:-完了しました}"
 VOICEVOX_URL="${VOICEVOX_URL:-http://localhost:50021}"
 VOICEVOX_SPEAKER="${VOICEVOX_SPEAKER:-8}"
 VOICEVOX_QUERY_TIMEOUT="${VOICEVOX_QUERY_TIMEOUT:-20}"
+
+# Turn English words into katakana before speaking or relaying (claude-notify-kana: the dictionary, upper-case
+# acronyms, then kanalizer). The venv install-kanalizer makes is preferred because only it has kanalizer. A failed or
+# empty conversion keeps the message as it was, so a host without Python still speaks.
+kana_message() {
+  local py="${CLAUDE_NOTIFY_KANA_PYTHON:-$HOME/.local/share/claude-notify/venv/bin/python3}"
+  [ -x "$py" ] || py=python3
+  local out
+  out=$("$py" "$BIN_DIR/claude-notify-kana" "$1" 2>/dev/null) && [ -n "$out" ] || return 1
+  printf '%s' "$out"
+}
+if KANA_OUT=$(kana_message "$MESSAGE"); then
+  MESSAGE="$KANA_OUT"
+fi
 
 voicevox_speak() {
   local text="$1"
@@ -46,7 +67,11 @@ voicevox_speak() {
     "${VOICEVOX_URL}/audio_query?text=${encoded}&speaker=${VOICEVOX_SPEAKER}") || return 1
 
   local tmp
-  tmp=$(mktemp /tmp/voicevox_XXXXXX.wav) || return 1
+  # The X's must end the template: BSD mktemp (macOS) leaves them unreplaced when a suffix such as .wav follows, so
+  # every call used the same literal name and an overlapping notification failed over to `say`. afplay reads the
+  # format from the RIFF header, so the file needs no extension.
+  local tmpdir="${TMPDIR:-/tmp}"
+  tmp=$(mktemp "${tmpdir%/}/voicevox_XXXXXX") || return 1
 
   if ! curl -sf --max-time "$VOICEVOX_QUERY_TIMEOUT" -X POST \
     -H "Content-Type: application/json" \
@@ -165,14 +190,91 @@ notify_via_ntfy() {
     "${CLAUDE_NTFY_URL%/}/${CLAUDE_NTFY_TOPIC}" >/dev/null 2>&1
 }
 
+# --- One utterance at a time ---------------------------------------------------
+# Several Claude sessions, their nag loops and the relay daemon all call this script, and nothing used to order
+# them: two notifications at once played over each other (and, before the mktemp fix, the second fell back to `say`
+# on top of VOICEVOX). Local playback now takes a lock, so overlapping notifications play one after another.
+#
+# The lock is a directory (mkdir is atomic everywhere: macOS, Linux, Git Bash; flock is not on macOS) holding the
+# holder's PID, so a holder killed with SIGKILL is detected and its lock taken over. It lives in /tmp, not $TMPDIR:
+# a LaunchAgent (the relay daemon) and a terminal session see different $TMPDIR values on macOS.
+# Waiting is bounded: after CLAUDE_NOTIFY_LOCK_WAIT seconds the message is spoken anyway, because a lost
+# notification is worse than an overlapping one.
+#
+# Dedup: the same message finished within CLAUDE_NOTIFY_DEDUP_SEC seconds is skipped. This absorbs one event wired
+# twice (an old uskn-harness checkout still linking its uskn-notify plugin next to the dotfiles one) and two sessions
+# of the same repository finishing together, which would say the same sentence twice in a row.
+NOTIFY_UID="$(id -u 2>/dev/null || echo 0)"
+PLAY_LOCK="/tmp/claude-notify-${NOTIFY_UID}.lock"
+LAST_SPOKEN="/tmp/claude-notify-${NOTIFY_UID}.last"
+LOCK_WAIT="${CLAUDE_NOTIFY_LOCK_WAIT:-120}"
+DEDUP_SEC="${CLAUDE_NOTIFY_DEDUP_SEC:-5}"
+HOLDING_LOCK=0
+
+release_play_lock() {
+  [ "$HOLDING_LOCK" = 1 ] || return 0
+  rm -rf "$PLAY_LOCK" 2>/dev/null
+  HOLDING_LOCK=0
+}
+
+# Returns 0 holding the lock, 1 when the wait ran out (the caller speaks anyway).
+acquire_play_lock() {
+  local tries=0 max=$((LOCK_WAIT * 5)) pid
+  while ! mkdir "$PLAY_LOCK" 2>/dev/null; do
+    pid="$(cat "$PLAY_LOCK/pid" 2>/dev/null)"
+    # A holder that died without cleaning up. An empty pid means the holder is between mkdir and writing it.
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+      rm -rf "$PLAY_LOCK" 2>/dev/null
+      continue
+    fi
+    [ "$tries" -ge "$max" ] && return 1
+    sleep 0.2
+    tries=$((tries + 1))
+  done
+  HOLDING_LOCK=1
+  printf '%s\n' "$$" > "$PLAY_LOCK/pid"
+  return 0
+}
+trap release_play_lock EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+
+recently_spoken() {
+  [ "$DEDUP_SEC" -gt 0 ] 2>/dev/null || return 1
+  local when what
+  [ -f "$LAST_SPOKEN" ] || return 1
+  IFS=$'\t' read -r when what < "$LAST_SPOKEN" || return 1
+  [ "$what" = "$MESSAGE" ] && [ $(( $(date +%s) - when )) -lt "$DEDUP_SEC" ]
+}
+
+# serialized CMD...: run CMD (which plays MESSAGE) under the lock, unless the same message was just spoken.
+serialized() {
+  local rc
+  acquire_play_lock
+  if recently_spoken; then
+    release_play_lock
+    return 0
+  fi
+  "$@"; rc=$?
+  if [ "$rc" -eq 0 ]; then
+    printf '%s\t%s\n' "$(date +%s)" "$MESSAGE" > "$LAST_SPOKEN" 2>/dev/null
+  fi
+  release_play_lock
+  return "$rc"
+}
+
+mac_speak() {
+  voicevox_speak "$MESSAGE" 2>/dev/null || say "$MESSAGE"
+}
+
 case "$(uname -s)" in
   Darwin)
     # macOS: try VoiceVox first, fall back to built-in say.
-    voicevox_speak "$MESSAGE" 2>/dev/null || say "$MESSAGE"
+    serialized mac_speak
     ;;
   MINGW*|MSYS*|CYGWIN*)
     # env1: native Windows (Git Bash). Speak locally via PowerShell.
-    win_speak "$MESSAGE" || printf '\a'
+    serialized win_speak "$MESSAGE" || printf '\a'
     ;;
   *)
     # Linux family. Check container/SSH first so a WSL2-backed devcontainer (whose
@@ -185,7 +287,7 @@ case "$(uname -s)" in
       local_fallback                # remote unreachable
     elif is_wsl; then
       # env2: plain WSL2. Hand off to the Windows host via interop (no daemon/network).
-      win_speak "$MESSAGE" && exit 0
+      serialized win_speak "$MESSAGE" && exit 0
       local_fallback                # WSLg chime as a last resort
     else
       # Bare Linux host with its own speakers.

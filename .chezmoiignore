@@ -12,13 +12,19 @@ CLAUDE.md
 openspec
 
 # === Claude Code (~/.claude) ===
-# Linux / macOS / WSL では ~/.claude を uskn-harness が管理する。settings.json は設定断片のマージ、
-# スキルとプラグインは symlink、ユーザー層の CLAUDE.md はコピー。chezmoi はここに一切触らず、
-# dotfiles は run_after_uskn-harness.sh で導入と sync を呼ぶだけにする（uskn-harness の ADR-0006）。
-# Windows ネイティブはハーネスの対象外なので、凍結した settings.json.tmpl と set-workspace-theme を
-# 配り続ける。ハーネスの Windows 対応の change で移すか廃止する。
+# Linux / macOS / WSL では ~/.claude の settings.json・スキル・ユーザー層の CLAUDE.md を uskn-harness が置く。
+# chezmoi が置くのは読み上げ通知の 2 つだけ:
+#   - skills/claude-notify … hook を運ぶ skills-dir プラグイン（settings.json には書かない）
+#   - skills/notify-kana   … 読みの辞書に行を足すスキル
+# ハーネスは自分が置いていないファイルに触らないので、ここは衝突しない。
+# Windows ネイティブはハーネスの対象外なので、凍結した settings.json.tmpl（hook 入り）と set-workspace-theme を
+# 配り続ける。Windows に claude-notify プラグインを配ると hook が二重になるので配らない。
 {{ if ne .chezmoi.os "windows" }}
-.claude/
+.claude/*
+!.claude/skills
+.claude/skills/*
+!.claude/skills/claude-notify
+!.claude/skills/notify-kana
 {{ else }}
 # 以下は Windows のみ。Allowlist 方針: 自分で書いた設定だけを追跡し、
 # 認証情報・セッション履歴・ランタイム状態は絶対に含めない。
@@ -68,21 +74,18 @@ openspec
 # setup.ps1 の Install-PowerShellProfile が実プロファイルから source する。
 # .config/opencode/ は Windows 機の opencode 設定。登録しているモデルもコンテキストも
 # この GPU (RX 9070 XT / VRAM 15.9GB) で実測して決めた値なので、他機へは配らない。
-# 読み上げ通知（claude-notify 一式、VOICEVOX のインストーラ、.config/claude-notify/）は、
-# Linux / macOS / WSL では uskn-harness のプラグイン uskn-notify が ~/.local/bin へ symlink する。
-# ここで除外しないと、chezmoi が sync の symlink を実ファイルで上書きする。Windows には凍結した写しを配る。
-# 例外は読み上げの辞書 .config/claude-notify/kana-dict.tsv で、これは全 OS に配る。claude-notify-kana が読み、
-# スキル notify-kana がソースの dot_config/claude-notify/kana-dict.tsv に読みを書き足す。
+# 読み上げ通知（claude-notify 一式）は全 OS に配る。claude-notify.ps1 は WSL でも要る（WSL の claude-notify が
+# interop で隣の .ps1 を起動する）ので、下の Windows 専用の除外には入れない。
+# .config/claude-notify/ のうち config.env.tmpl は Windows だけで描画する（他の OS は端末ごとに手で書く）。
+# 読み上げの辞書 kana-dict.tsv は全 OS に配る。claude-notify-kana が読み、スキル notify-kana がソースの
+# dot_config/claude-notify/kana-dict.tsv に読みを書き足す。
+{{ if eq .chezmoi.os "windows" }}
+# kanalizer の venv は bin/python3 を前提にしている（Windows の venv は Scripts/）。
+.local/bin/install-kanalizer
+{{ end }}
 {{ if ne .chezmoi.os "windows" }}
-.local/bin/claude-notify
-.local/bin/claude-notify-hook
-.local/bin/claude-notify-nag
-.local/bin/claude-notify-daemon
-.local/bin/claude-notify-ntfy-sub
-.local/bin/install-voicevox-engine
 .config/claude-notify/*
 !.config/claude-notify/kana-dict.tsv
-.local/bin/claude-notify.ps1
 .local/bin/install-voicevox-engine.ps1
 .local/bin/chezmoi-merge.ps1
 .local/bin/lmstudio-to-ollama.ps1
