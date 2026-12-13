@@ -451,6 +451,11 @@ tmux 側でのウィンドウ / ペイン管理が目的。
 macOS ローカルは対象外。WezTerm 自身の mux とタブで完結しており、上記の
 「1 OS ウィンドウ = 1 リモートホスト」の手前で tmux を挟むとリモート側と
 nested tmux になるため。
+**例外として、[dot_config/zshrc](dot_config/zshrc) の `ZSH_TMUX_DARWIN_HOSTS` に
+列挙した Mac（現在は `aimac`）は Linux と同じく自動起動する。** ssh で入られる側の
+Mac で、ログインごとにセッションを持たせたいため。照合はホスト名の最初のラベル
+（`${HOST%%.*}`、`hostname -s` 相当）。Mac を増やすときはこの配列に足す。
+tmux 本体は [dot_Brewfile](dot_Brewfile) で入る。
 
 設定は [dot_config/tmux/tmux.conf](dot_config/tmux/tmux.conf) → `~/.config/tmux/tmux.conf`。
 prefix は `C-b` ではなく **`C-j`**、マウス操作 on、履歴 50000 行。分割は `prefix |`
@@ -491,7 +496,7 @@ prefix は `C-b` ではなく **`C-j`**、マウス操作 on、履歴 50000 行�
 | `TERM_PROGRAM=vscode` | VSCode 統合ターミナルは自前でタブを持ち、シェル統合も壊れる |
 | `TERM=dumb` | エディタ内シェルや tramp など端末機能のない経路 |
 | `$TMUX` が設定済み | 既に tmux の中（nested 防止） |
-| macOS | 上記のとおり対象外 |
+| macOS（`ZSH_TMUX_DARWIN_HOSTS` 以外） | 上記のとおり対象外 |
 
 一時的に切りたいときは `ZSH_NO_TMUX=1 zsh`。
 
