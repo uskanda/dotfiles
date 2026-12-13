@@ -63,7 +63,7 @@ chezmoi edit ~/.some-file
 
 ## tmux の自動起動
 
-[dot_config/zshrc](dot_config/zshrc) の `AGENT_MODE` ガード直下に、**Linux の対話シェルで tmux へ入る**ブロックがある。SSH 経由に限らず WSL ローカルでも起動する（セッションの永続化とウィンドウ管理が目的で、これはローカルでも欲しいため）。macOS は原則対象外 — WezTerm 自身の mux とタブで完結しており、`ssh-window.sh` の「1 OS ウィンドウ = 1 リモートホスト」の手前で tmux を挟むとリモート側と nested になる。例外は zshrc の `ZSH_TMUX_DARWIN_HOSTS` に列挙した Mac（ssh で入られる側。現在は `aimac`）で、`${HOST%%.*}` で照合して Linux と同じ処理に入る。
+[dot_config/zshrc](dot_config/zshrc) の `AGENT_MODE` ガード直下に、**Linux の対話シェルで tmux へ入る**ブロックがある。SSH 経由に限らず WSL ローカルでも起動する（セッションの永続化とウィンドウ管理が目的で、これはローカルでも欲しいため）。macOS は原則対象外 — WezTerm 自身の mux とタブで完結しており、`ssh-window.sh` の「1 OS ウィンドウ = 1 リモートホスト」の手前で tmux を挟むとリモート側と nested になる。例外は zshrc の `ZSH_TMUX_DARWIN_HOSTS` に列挙した Mac（ssh で入られる側。現在は `aimini`（= `aimac`、同じ Mac mini）で、`${HOST%%.*}` で照合して Linux と同じ処理に入る。
 
 判定を触るときの注意:
 

@@ -53,7 +53,7 @@ fi
 #   TERM=dumb      エディタ内シェルや tramp のような端末機能なしの経路
 #   TMUX           既に tmux の中（nested 防止）
 # 一時的に切りたいときは ZSH_NO_TMUX=1 zsh
-ZSH_TMUX_DARWIN_HOSTS=(aimac)
+ZSH_TMUX_DARWIN_HOSTS=(aimini aimac)
 if [[ -o interactive ]] && [[ -z "$TMUX" ]] \
    && { [[ "$OSTYPE" == linux* ]] \
         || { [[ "$OSTYPE" == darwin* ]] && (( ${ZSH_TMUX_DARWIN_HOSTS[(Ie)${HOST%%.*}]} )); }; } \

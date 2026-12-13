@@ -452,7 +452,7 @@ macOS ローカルは対象外。WezTerm 自身の mux とタブで完結して�
 「1 OS ウィンドウ = 1 リモートホスト」の手前で tmux を挟むとリモート側と
 nested tmux になるため。
 **例外として、[dot_config/zshrc](dot_config/zshrc) の `ZSH_TMUX_DARWIN_HOSTS` に
-列挙した Mac（現在は `aimac`）は Linux と同じく自動起動する。** ssh で入られる側の
+列挙した Mac（現在は `aimini`。`aimac` は同じマシンの別名）は Linux と同じく自動起動する。** ssh で入られる側の
 Mac で、ログインごとにセッションを持たせたいため。照合はホスト名の最初のラベル
 （`${HOST%%.*}`、`hostname -s` 相当）。Mac を増やすときはこの配列に足す。
 tmux 本体は [dot_Brewfile](dot_Brewfile) で入る。
