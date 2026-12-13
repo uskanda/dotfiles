@@ -18,11 +18,12 @@
 #                          silently falls back to `say`. Capped so a wildly
 #                          overloaded host falls back instead of hanging.
 #
-# Playback on this machine is serialized (one utterance at a time) and deduplicated:
-#   CLAUDE_NOTIFY_LOCK_WAIT  default: 120 (sec) — how long to wait for another
-#                            utterance to finish before speaking anyway
-#   CLAUDE_NOTIFY_DEDUP_SEC  default: 5 (sec) — the same message spoken this
-#                            recently is skipped (0 disables)
+# Overlapping notifications are dropped, not queued (one is enough to get attention):
+#   CLAUDE_NOTIFY_QUIET_SEC  default: 10 (sec) — a notification arriving while
+#                            another plays, or this soon after it ended, is
+#                            skipped (0: skip only while another plays)
+#   CLAUDE_NOTIFY_LOCK_STALE default: 120 (sec) — a player holding the lock
+#                            longer than this is considered hung and overridden
 
 # Load optional transport config (案1/案2). Empty values disable that path.
 # shellcheck source=/dev/null  # per-machine, written by the user
@@ -141,7 +142,8 @@ win_speak() {
   ps1="$(to_win_path "$BIN_DIR/claude-notify.ps1")" || return 1
   b64="$(printf '%s' "$1" | base64 | tr -d '\r\n')" || return 1
   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass \
-    -File "$ps1" -B64 "$b64" -Speaker "${VOICEVOX_SPEAKER}" >/dev/null 2>&1
+    -File "$ps1" -B64 "$b64" -Speaker "${VOICEVOX_SPEAKER}" \
+    -QuietSec "${CLAUDE_NOTIFY_QUIET_SEC:-10}" >/dev/null 2>&1
 }
 
 # Bare-host local fallback: terminal bell, then PulseAudio/ALSA chimes if present.
@@ -190,25 +192,24 @@ notify_via_ntfy() {
     "${CLAUDE_NTFY_URL%/}/${CLAUDE_NTFY_TOPIC}" >/dev/null 2>&1
 }
 
-# --- One utterance at a time ---------------------------------------------------
-# Several Claude sessions, their nag loops and the relay daemon all call this script, and nothing used to order
-# them: two notifications at once played over each other (and, before the mktemp fix, the second fell back to `say`
-# on top of VOICEVOX). Local playback now takes a lock, so overlapping notifications play one after another.
+# --- One utterance at a time, then a quiet window ------------------------------
+# Several Claude sessions, their nag loops and the relay daemon all call this script. The point of a notification is
+# to turn the user's head to the terminal, so once one is playing, a second one adds nothing: a notification that
+# arrives while another is playing, or within CLAUDE_NOTIFY_QUIET_SEC seconds after it ended, is dropped (not queued).
+# This also absorbs one event wired twice (an old uskn-harness checkout still linking its uskn-notify plugin).
 #
-# The lock is a directory (mkdir is atomic everywhere: macOS, Linux, Git Bash; flock is not on macOS) holding the
-# holder's PID, so a holder killed with SIGKILL is detected and its lock taken over. It lives in /tmp, not $TMPDIR:
-# a LaunchAgent (the relay daemon) and a terminal session see different $TMPDIR values on macOS.
-# Waiting is bounded: after CLAUDE_NOTIFY_LOCK_WAIT seconds the message is spoken anyway, because a lost
-# notification is worse than an overlapping one.
+# The lock is a directory (mkdir is atomic everywhere: macOS, Linux, Git Bash; flock is not on macOS) holding
+# "<pid> <start epoch>". It lives in /tmp, not $TMPDIR: a LaunchAgent (the relay daemon) and a terminal session see
+# different $TMPDIR values on macOS. A holder that died (SIGKILL) or has held it longer than CLAUDE_NOTIFY_LOCK_STALE
+# seconds (a hung afplay) is taken over, so a stuck player cannot silence every later notification.
 #
-# Dedup: the same message finished within CLAUDE_NOTIFY_DEDUP_SEC seconds is skipped. This absorbs one event wired
-# twice (an old uskn-harness checkout still linking its uskn-notify plugin next to the dotfiles one) and two sessions
-# of the same repository finishing together, which would say the same sentence twice in a row.
+# Windows (Git Bash, WSL) does not use this: claude-notify.ps1 does the same on the Windows side, where one mutex
+# covers Git Bash, WSL and the Windows relay daemon together (their /tmp directories are not the same place).
 NOTIFY_UID="$(id -u 2>/dev/null || echo 0)"
 PLAY_LOCK="/tmp/claude-notify-${NOTIFY_UID}.lock"
-LAST_SPOKEN="/tmp/claude-notify-${NOTIFY_UID}.last"
-LOCK_WAIT="${CLAUDE_NOTIFY_LOCK_WAIT:-120}"
-DEDUP_SEC="${CLAUDE_NOTIFY_DEDUP_SEC:-5}"
+LAST_END="/tmp/claude-notify-${NOTIFY_UID}.last"
+QUIET_SEC="${CLAUDE_NOTIFY_QUIET_SEC:-10}"
+LOCK_STALE="${CLAUDE_NOTIFY_LOCK_STALE:-120}"
 HOLDING_LOCK=0
 
 release_play_lock() {
@@ -217,48 +218,48 @@ release_play_lock() {
   HOLDING_LOCK=0
 }
 
-# Returns 0 holding the lock, 1 when the wait ran out (the caller speaks anyway).
+# Returns 0 holding the lock, 1 when another utterance is playing (the caller stays silent).
 acquire_play_lock() {
-  local tries=0 max=$((LOCK_WAIT * 5)) pid
+  local pid started now
   while ! mkdir "$PLAY_LOCK" 2>/dev/null; do
-    pid="$(cat "$PLAY_LOCK/pid" 2>/dev/null)"
-    # A holder that died without cleaning up. An empty pid means the holder is between mkdir and writing it.
-    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
-      rm -rf "$PLAY_LOCK" 2>/dev/null
-      continue
+    read -r pid started 2>/dev/null < "$PLAY_LOCK/owner" || { pid=""; started=""; }
+    now="$(date +%s)"
+    if [ -z "$pid" ]; then
+      # The holder is between mkdir and writing its owner file; it is playing as far as we are concerned.
+      # A lock left without an owner file for long (killed in that gap) is judged by the directory itself.
+      [ -n "$(find "$PLAY_LOCK" -maxdepth 0 -mmin +2 2>/dev/null)" ] || return 1
+    elif kill -0 "$pid" 2>/dev/null && [ $((now - started)) -lt "$LOCK_STALE" ] 2>/dev/null; then
+      return 1
     fi
-    [ "$tries" -ge "$max" ] && return 1
-    sleep 0.2
-    tries=$((tries + 1))
+    rm -rf "$PLAY_LOCK" 2>/dev/null
   done
   HOLDING_LOCK=1
-  printf '%s\n' "$$" > "$PLAY_LOCK/pid"
+  printf '%s %s\n' "$$" "$(date +%s)" > "$PLAY_LOCK/owner"
   return 0
 }
 trap release_play_lock EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-recently_spoken() {
-  [ "$DEDUP_SEC" -gt 0 ] 2>/dev/null || return 1
-  local when what
-  [ -f "$LAST_SPOKEN" ] || return 1
-  IFS=$'\t' read -r when what < "$LAST_SPOKEN" || return 1
-  [ "$what" = "$MESSAGE" ] && [ $(( $(date +%s) - when )) -lt "$DEDUP_SEC" ]
+# True while the previous utterance ended less than QUIET_SEC seconds ago.
+in_quiet_window() {
+  [ "$QUIET_SEC" -gt 0 ] 2>/dev/null || return 1
+  local ended
+  read -r ended _ 2>/dev/null < "$LAST_END" || return 1
+  [ $(( $(date +%s) - ended )) -lt "$QUIET_SEC" ] 2>/dev/null
 }
 
-# serialized CMD...: run CMD (which plays MESSAGE) under the lock, unless the same message was just spoken.
-serialized() {
+# exclusive CMD...: run CMD (which plays MESSAGE) unless another utterance is playing or just ended.
+exclusive() {
   local rc
-  acquire_play_lock
-  if recently_spoken; then
+  acquire_play_lock || return 0
+  if in_quiet_window; then
     release_play_lock
     return 0
   fi
   "$@"; rc=$?
-  if [ "$rc" -eq 0 ]; then
-    printf '%s\t%s\n' "$(date +%s)" "$MESSAGE" > "$LAST_SPOKEN" 2>/dev/null
-  fi
+  # Stamp the end even on failure: a failed attempt still made (or tried to make) a sound.
+  date +%s > "$LAST_END" 2>/dev/null
   release_play_lock
   return "$rc"
 }
@@ -270,11 +271,11 @@ mac_speak() {
 case "$(uname -s)" in
   Darwin)
     # macOS: try VoiceVox first, fall back to built-in say.
-    serialized mac_speak
+    exclusive mac_speak
     ;;
   MINGW*|MSYS*|CYGWIN*)
     # env1: native Windows (Git Bash). Speak locally via PowerShell.
-    serialized win_speak "$MESSAGE" || printf '\a'
+    win_speak "$MESSAGE" || printf '\a'
     ;;
   *)
     # Linux family. Check container/SSH first so a WSL2-backed devcontainer (whose
@@ -287,7 +288,7 @@ case "$(uname -s)" in
       local_fallback                # remote unreachable
     elif is_wsl; then
       # env2: plain WSL2. Hand off to the Windows host via interop (no daemon/network).
-      serialized win_speak "$MESSAGE" && exit 0
+      win_speak "$MESSAGE" && exit 0
       local_fallback                # WSLg chime as a last resort
     else
       # Bare Linux host with its own speakers.
