@@ -171,12 +171,12 @@ Claude Code の確認待ちと turn の終わりを読み上げる一式は、**
 - コマンドは [dot_local/bin/](dot_local/bin/) の `claude-notify*`、`claude-notify.ps1`、`install-voicevox-engine`、`install-kanalizer`。`claude-notify.ps1` は WSL にも配る（WSL の `claude-notify` が interop で隣の `.ps1` を起動する）。
 - **hook は settings.json に書かない。** [dot_claude/skills/claude-notify/](dot_claude/skills/claude-notify/) は skills-dir プラグイン（`.claude-plugin/plugin.json` + `hooks/hooks.json`）で、Claude Code が `claude-notify@skills-dir` として読み込む。settings.json はハーネスが置くファイルなので、そこへ書き足すとハーネスの更新と衝突する。hook のコマンドは `~/.local/bin/claude-notify-hook` を絶対パスで呼ぶ（devcontainer が Mac の `~/.claude` と `~/.local/bin` を同じ絶対パスで bind-mount するため）。
 - **Windows にはプラグインを配らない。** Windows は凍結した settings.json.tmpl が同じ hook を持っているので、配ると二重に鳴る。
-- **ローカルの再生は 1 件ずつ。** 複数セッションの完了・nag・受信デーモンが同時に `claude-notify` を呼ぶため、`/tmp/claude-notify-<uid>.lock`（mkdir のロック。中に保持者の PID）で再生を直列化している。触るときの注意:
-  - **`flock` に置き換えないこと。** macOS には無い。mkdir は macOS / Linux / Git Bash のどこでも原子的。
-  - **置き場を `$TMPDIR` にしないこと。** macOS では LaunchAgent（受信デーモン）とターミナルで `$TMPDIR` が違い、別々のロックになる。
-  - **待ちは打ち切る**（`CLAUDE_NOTIFY_LOCK_WAIT`、既定 120 秒）。打ち切ったら重なってでも鳴らす。通知が消えるより重なる方がましなため。
-  - 同じ文面を `CLAUDE_NOTIFY_DEDUP_SEC`（既定 5 秒）以内に鳴らし終えていたら黙る。古いハーネスの checkout が uskn-notify を symlink し続けている端末で hook が二重に走っても、1 回で済む。
-  - 中継（SSH / devcontainer → デーモン、ntfy）はロックの外。鳴らす側の `claude-notify` がロックを取る。
+- **重なった通知は捨てる（待たない）。** 目的は端末へ注意を向けることなので、ほかの通知の再生中と、鳴り終えてから `CLAUDE_NOTIFY_QUIET_SEC`（既定 10 秒）の間に来た通知は鳴らさない（2026-12-13 マスター決定。以前は順番待ちで全部鳴らしていた）。触るときの注意:
+  - macOS は `/tmp/claude-notify-<uid>.lock`（mkdir のロック。中に保持者の PID と開始時刻）と `.last`（直前の終了時刻）。**`flock` に置き換えないこと**（macOS に無い）。**置き場を `$TMPDIR` にしないこと**（LaunchAgent の受信デーモンとターミナルで `$TMPDIR` が違い、別々のロックになる）。
+  - 保持者が死んでいるか、`CLAUDE_NOTIFY_LOCK_STALE`（既定 120 秒）より長く握っているロックは奪う。固まった afplay 1 つで以後の通知が全部黙るのを防ぐため。
+  - **Windows（Git Bash / WSL / 受信デーモン）の判定は `claude-notify.ps1` 側**（名前付き mutex `Local\claude-notify-play` と `%TEMP%\claude-notify.last`）。bash 側でやらないのは、Git Bash と WSL で `/tmp` が別の場所になり、受信デーモンは bash を通らないため。bash は `-QuietSec` を明示的に渡す（WSL の環境変数は `WSLENV` なしでは Windows へ渡らない）。
+  - 黙らせたときも終了ステータスは 0。非 0 にすると呼び出し側がベルへフォールバックして結局鳴る。
+  - 中継（SSH / devcontainer → デーモン、ntfy）は判定の外。鳴らす側の `claude-notify` / `.ps1` が判定する。
 - **一時 WAV の `mktemp` は X を末尾に置くこと。** BSD mktemp（macOS）は `.wav` のような接尾辞が続くと X を置き換えず、毎回同じ名前になって 2 件目が `say` に落ちる。afplay は RIFF ヘッダで形式を読むので拡張子は要らない。
 - 読み上げの辞書 [dot_config/claude-notify/kana-dict.tsv](dot_config/claude-notify/kana-dict.tsv) は、`claude-notify-kana` が発話の前に英単語をこの読みへ置き換えるのに使う。スキル `notify-kana` がこのソースに行を書き足す。
 - `~/.config/claude-notify/config.env`（中継の設定と token）は Windows 以外では chezmoi が描画しない。端末ごとに手で書く。

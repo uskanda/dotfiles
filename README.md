@@ -1025,13 +1025,17 @@ VOICEVOX ENGINEが `localhost:50021` で応答すればVOICEVOXで、無けれ�
 
 ### 同時に鳴ったとき
 
-複数のセッションの完了、nagの催促、中継の受信が重なっても、ローカルの再生は1件ずつ順に鳴る（`/tmp/claude-notify-<uid>.lock`）。
-同じ文面を5秒以内に鳴らし終えていたら、2回目は鳴らさない。
+通知の目的は端末へ注意を向けることなので、重なった通知は待たずに捨てる。
+ほかの通知が鳴っている間と、鳴り終えてから `CLAUDE_NOTIFY_QUIET_SEC` 秒（既定10秒）の間に来た通知は鳴らさない。
+複数のセッションの完了、nagの催促、中継の受信のどれが重なっても同じ扱いになる。
+
+macOSは `/tmp/claude-notify-<uid>.lock` と `.last`、Windows（Git Bash、WSL、受信デーモン）は `claude-notify.ps1` の名前付きmutexと `%TEMP%\claude-notify.last` で判定する。
+Windows側に寄せているのは、Git BashとWSLで `/tmp` が別の場所になるため。
 
 | 環境変数 | 既定 | 意味 |
 | --- | --- | --- |
-| `CLAUDE_NOTIFY_LOCK_WAIT` | 120 | 前の発話を待つ秒数。過ぎたら重なってでも鳴らす |
-| `CLAUDE_NOTIFY_DEDUP_SEC` | 5 | 同じ文面を黙らせる秒数。0で無効 |
+| `CLAUDE_NOTIFY_QUIET_SEC` | 10 | 鳴り終えてから次を黙らせる秒数。0なら鳴っている間だけ黙らせる |
+| `CLAUDE_NOTIFY_LOCK_STALE` | 120 | macOSで、これより長く再生中のままのロックは固まったとみなして奪う |
 | `VOICEVOX_URL` / `VOICEVOX_SPEAKER` / `VOICEVOX_QUERY_TIMEOUT` | `http://localhost:50021` / 8 / 20 | VOICEVOXの接続先、話者、1リクエストのタイムアウト |
 
 ### opt-inのもの
