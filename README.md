@@ -1018,7 +1018,7 @@ VOICEVOX ENGINEが `localhost:50021` で応答すればVOICEVOXで、無けれ�
 | `~/.claude/skills/claude-notify/` | skills-dir プラグイン。Notification で `claude-notify-hook notification`、UserPromptSubmit で `stop`、Stop で `done` を呼ぶ。settings.json には書かない（Windowsを除く） |
 | `claude-notify-hook` | hookのJSONから話す内容を決め、`claude-notify` と `claude-notify-nag` を呼ぶ |
 | `claude-notify [message]` | 読み上げる。macOSはVOICEVOX→`say`。WSLとGit Bashは、Windows側の `claude-notify.ps1`（VOICEVOX→SAPI）へ渡す。SSHとdevcontainerからは、目の前のマシンの受信デーモン→ntfy→ベルの順に中継する |
-| `claude-notify-nag` | 返事があるまで `CLAUDE_NAG_INTERVAL` 秒（既定600）ごとに催促する |
+| `claude-notify-nag` | 返事があるまで `CLAUDE_NAG_INTERVAL` 秒（既定600）ごとに催促する。最初の1回を含めて `CLAUDE_NAG_MAX` 回（既定3、0で無制限）で止める |
 | `claude-notify-daemon`、`claude-notify-ntfy-sub` | 中継の受け手（opt-in） |
 | `claude-notify-kana [message]` | 英単語をカタカナにする。`claude-notify` が発話の前に通す |
 | `install-voicevox-engine`、`install-kanalizer` | VOICEVOX ENGINE（macOS、約1.8GB）とkanalizerを入れる（opt-in） |

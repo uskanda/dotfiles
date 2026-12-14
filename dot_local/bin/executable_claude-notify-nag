@@ -7,8 +7,11 @@
 #   Stop             -> claude-notify-nag stop
 #
 # `start` launches a detached background loop that waits GRACE seconds, speaks
-# MESSAGE once, then re-speaks every INTERVAL seconds (default 600 = 10 min).
-# `stop` kills it. The grace delay is the point: at turn end Claude Code fires a
+# MESSAGE once, then re-speaks every INTERVAL seconds (default 600 = 10 min), at
+# most MAX times in all (default 3), then exits. `stop` kills it early.
+# The cap exists because a server Mac is often left alone for hours: three
+# reminders are enough to turn heads, and on return the Claude Code UI itself
+# shows that it is waiting. The grace delay is the point: at turn end Claude Code fires a
 # Notification and Stop almost together. Deferring the first "確認をお願いします"
 # lets the Stop path's `stop` cancel it, so a completing turn says only
 # "作業が完了しました" — and the two no longer hit VoiceVox at once (which used to
@@ -22,11 +25,15 @@
 #   CLAUDE_NAG_INTERVAL  seconds between reminders (default 600)
 #   CLAUDE_NAG_GRACE     seconds to defer the first utterance (default 3); a Stop
 #                        landing within this window suppresses it entirely
+#   CLAUDE_NAG_MAX       total utterances per prompt, the first included
+#                        (default 3; 0 = no cap)
 
 ACTION="${1:-}"
 MESSAGE="${2:-確認をお願いします}"
 INTERVAL="${CLAUDE_NAG_INTERVAL:-600}"
 GRACE="${CLAUDE_NAG_GRACE:-3}"
+MAX="${CLAUDE_NAG_MAX:-3}"
+case "$MAX" in ''|*[!0-9]*) MAX=3 ;; esac
 # Self-locate claude-notify relative to THIS script, not $HOME. Under a devcontainer
 # bind-mount the Mac's ~/.local/bin is mounted at its absolute host path while $HOME
 # is /home/vscode, so "$HOME/.local/bin/claude-notify" does not exist in the container
@@ -81,13 +88,18 @@ case "$ACTION" in
     # Sleep GRACE before the FIRST utterance so a Stop hook firing right behind a
     # turn-end Notification can cancel it (stop_loop kills this sleeping child
     # before it speaks). After speaking once, remind every INTERVAL until stopped.
+    # The loop removes its own pidfile when the cap ends it, but only if the file
+    # still names it (a newer loop may already have replaced it).
     nohup bash -c '
       sleep '"$GRACE"'
       "'"$NOTIFY"'" "'"$MESSAGE"'"
-      while true; do
+      n=1
+      while [ '"$MAX"' -eq 0 ] || [ "$n" -lt '"$MAX"' ]; do
         sleep '"$INTERVAL"'
         "'"$NOTIFY"'" "'"$MESSAGE"'"
+        n=$((n + 1))
       done
+      if [ "$(cat "'"$PIDFILE"'" 2>/dev/null)" = "$$" ]; then rm -f "'"$PIDFILE"'"; fi
     ' >/dev/null 2>&1 &
     echo $! > "$PIDFILE"
     disown 2>/dev/null || true
