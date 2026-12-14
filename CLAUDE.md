@@ -177,6 +177,7 @@ Claude Code の確認待ちと turn の終わりを読み上げる一式は、**
   - **Windows（Git Bash / WSL / 受信デーモン）の判定は `claude-notify.ps1` 側**（名前付き mutex `Local\claude-notify-play` と `%TEMP%\claude-notify.last`）。bash 側でやらないのは、Git Bash と WSL で `/tmp` が別の場所になり、受信デーモンは bash を通らないため。bash は `-QuietSec` を明示的に渡す（WSL の環境変数は `WSLENV` なしでは Windows へ渡らない）。
   - 黙らせたときも終了ステータスは 0。非 0 にすると呼び出し側がベルへフォールバックして結局鳴る。
   - 中継（SSH / devcontainer → デーモン、ntfy）は判定の外。鳴らす側の `claude-notify` / `.ps1` が判定する。
+- **確認待ちの催促（`claude-notify-nag`）は最初の 1 回を含めて `CLAUDE_NAG_MAX` 回（既定 3）で止める**（2026-12-14 マスター決定）。サーバ用の Mac は長く放置されるので、無制限に 10 分おきに鳴らし続けない。再開時は Claude Code の画面で気づける。0 で無制限。
 - **一時 WAV の `mktemp` は X を末尾に置くこと。** BSD mktemp（macOS）は `.wav` のような接尾辞が続くと X を置き換えず、毎回同じ名前になって 2 件目が `say` に落ちる。afplay は RIFF ヘッダで形式を読むので拡張子は要らない。
 - 読み上げの辞書 [dot_config/claude-notify/kana-dict.tsv](dot_config/claude-notify/kana-dict.tsv) は、`claude-notify-kana` が発話の前に英単語をこの読みへ置き換えるのに使う。スキル `notify-kana` がこのソースに行を書き足す。
 - `~/.config/claude-notify/config.env`（中継の設定と token）は Windows 以外では chezmoi が描画しない。端末ごとに手で書く。
