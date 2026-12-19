@@ -1,20 +1,70 @@
 {{- if ne .chezmoi.os "windows" -}}
 #!/usr/bin/env bash
-# Install the uskn harness when it is missing, then sync it, on every `chezmoi apply` (openspec: machine-bootstrap).
-# run_after_: the dotfiles' own files and their run_onchange_before_ cleanup land first, so sync can link into the
-# paths they freed. Copied from uskn-harness/templates/chezmoi/; the logic lives in `uskn-harness sync`.
-set -euo pipefail
+# Keep the uskn harness (v2) in place on every `chezmoi apply`: clone or update it, register its plugin, and offer
+# `uskn-harness install` once per harness commit at a terminal.
+# v2 writes the user layer only when a person runs `install` and agrees to the diff it shows (uskn-harness ADR-0005),
+# so this script never passes --yes. v1's `uskn-harness sync` is gone; never call it (it linked
+# ~/.claude/skills/uskn-notify and made the notification hooks run twice).
+# A failure here only warns: the dotfiles' own files are already applied, and the next apply tries again.
+set -uo pipefail
 # chezmoi exports CHEZMOI_DEST_DIR; honoring it keeps a --destination test run away from the real home.
 export HOME="${CHEZMOI_DEST_DIR:-$HOME}"
 H="$HOME/.local/share/uskn-harness"
-command -v git >/dev/null || { echo "uskn-harness: git is required" >&2; exit 1; }
+REPO=https://github.com/uskanda/uskn-harness.git
+REF=stable   # the ref the plugin's marketplace follows too
+STAMP="${XDG_STATE_HOME:-$HOME/.local/state}/uskn-harness/dotfiles-offered"
+warn() { echo "uskn-harness: $*" >&2; }
+
+command -v git >/dev/null || { warn "git is required; skipped"; exit 0; }
+
+# mise manages node / python for the shell (dot_config/zshrc). Terminal setup is outside the harness, so dotfiles
+# installs it.
 if [ ! -x "$HOME/.local/bin/mise" ] && ! command -v mise >/dev/null; then
-  curl -fsSL https://mise.run | MISE_INSTALL_PATH="$HOME/.local/bin/mise" sh
+  curl -fsSL https://mise.run | MISE_INSTALL_PATH="$HOME/.local/bin/mise" sh || warn "mise install failed"
 fi
+
+# The clone. A link to ~/repos/uskn-harness is a working copy the owner develops in: use it as it is.
 if [ ! -e "$H" ]; then
   mkdir -p "$(dirname "$H")"
-  if [ -d "$HOME/repos/uskn-harness/.git" ]; then ln -s "$HOME/repos/uskn-harness" "$H"
-  else git clone --quiet https://github.com/uskanda/uskn-harness.git "$H" || { echo "uskn-harness: clone failed; the next chezmoi apply (or uskn-harness sync) tries again" >&2; exit 1; }; fi
+  if [ -d "$HOME/repos/uskn-harness/.git" ]; then
+    ln -s "$HOME/repos/uskn-harness" "$H"
+  else
+    git clone --quiet --branch "$REF" "$REPO" "$H" || { warn "clone failed; the next chezmoi apply tries again"; exit 0; }
+  fi
+elif [ ! -L "$H" ]; then
+  # Detach to the fetched ref rather than pull: v1 clones track a main whose history was rewritten in v2.
+  # checkout refuses to overwrite local edits, so those survive and only the update is skipped.
+  if git -C "$H" fetch --quiet origin "$REF"; then
+    git -C "$H" checkout --quiet --detach FETCH_HEAD || warn "$H has local changes; not updated"
+  else
+    warn "fetch failed; using the clone as it is"
+  fi
 fi
-exec "$H/bin/uskn-harness" sync
+
+if ! grep -q '^  install)' "$H/bin/uskn-harness" 2>/dev/null; then
+  warn "$H has no \`install\` command (a v1 checkout?); check out $REF there"
+  exit 0
+fi
+
+# The plugin carries the skills. Register the marketplace and the plugin once; Claude Code updates them after that.
+if command -v claude >/dev/null; then
+  if ! claude plugin marketplace list 2>/dev/null | grep -q 'uskn-harness'; then
+    claude plugin marketplace add "uskanda/uskn-harness#$REF" || warn "marketplace add failed"
+  fi
+  if ! claude plugin list 2>/dev/null | grep -q 'uskn-harness@uskn-harness'; then
+    claude plugin install uskn-harness@uskn-harness || warn "plugin install failed"
+  fi
+fi
+
+# install shows its diff and asks before writing. Offer it once per harness commit, so a declined diff or a
+# conflict does not ask again on every apply; `uskn-harness doctor` keeps reporting the drift.
+head=$(git -C "$H" rev-parse HEAD 2>/dev/null || echo unknown)
+[ "$(cat "$STAMP" 2>/dev/null)" = "$head" ] && exit 0
+if [ ! -t 0 ]; then
+  warn "not at a terminal; run $H/bin/uskn-harness install to update ~/.claude"
+  exit 0
+fi
+"$H/bin/uskn-harness" install || warn "install did not finish; run $H/bin/uskn-harness install again after resolving the above"
+mkdir -p "$(dirname "$STAMP")"
+echo "$head" >"$STAMP"
 {{- end }}
