@@ -952,7 +952,10 @@ Karabiner-Elements（macOS）
 HHKBの日本語配列キーボードをWinモードのままKVM経由でMacにつなぐと、スペースの左右のキーがMacで反応しない。
 ディップスイッチはWindowsとの共用のため変えず、Karabiner-Elementsのルールで割り当てる。
 
-ルールの定義は [hhkb-jp-win-mode.json](dot_config/karabiner/assets/complex_modifications/hhkb-jp-win-mode.json) にある。
+ルールの定義は [hhkb-jp-win-mode.json](dot_config/private_karabiner/assets/private_complex_modifications/hhkb-jp-win-mode.json) にある。
+
+ソースのディレクトリに `private_` を付けているのは、Karabiner-Elements が `~/.config/karabiner` などを 700 にするため。755 で管理すると、apply のたびに権限の差分が出る。
+
 各キーの割り当ては次のとおり。
 
 | キー | Karabiner のキー名 | 押しながら | 単体で押す |
