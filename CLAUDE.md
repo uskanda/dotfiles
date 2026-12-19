@@ -158,6 +158,7 @@ bash 版 + PowerShell 版の対で、判定ロジックを揃えて差分を最�
 Linux / macOS / WSL の `~/.claude`（settings.json、スキル、ユーザー層の CLAUDE.md）は [uskn-harness](https://github.com/uskanda/uskn-harness) が置く。dotfiles は [run_after_uskn-harness.sh.tmpl](run_after_uskn-harness.sh.tmpl) でハーネスを導入するだけ。
 
 - Claude Code の設定・スキルの変更は、ハーネスへの PR で行う。
+- **v1 の `uskn-harness sync` を呼ばないこと。** 2026-12-12 の作り直し（v2）で消えたコマンドで、新規 clone の端末では apply が失敗し、旧 checkout では `~/.claude/skills/uskn-notify` を置いて読み上げ hook を二重登録させていた。v2 は `uskn-harness install`（差分を示して `[y/N]` を尋ねる）で、**`--yes` を付けて自動で書かせないこと**（ハーネスの ADR-0005「人が実行したときだけ書く」）。run_after は clone を `stable` へ detach で進め、ハーネスのコミットが変わったときだけ端末で install を尋ねる。
 - [.chezmoiignore](.chezmoiignore) は Windows 以外で `.claude/` を除外し、読み上げ通知の 2 つ（`skills/claude-notify`、`skills/notify-kana`）だけを通している。除外を外すと、chezmoi がハーネスの置いた settings.json やスキルを上書きする。
 - ハーネスへ移したものの旧コピーは [run_onchange_before_remove-migrated-claude-skills.sh.tmpl](run_onchange_before_remove-migrated-claude-skills.sh.tmpl) が消した（実ファイルだけ、symlink は残す）。中の通知コマンドの行は、ハーネス時代の名残。before スクリプトなので、再実行されても同じ apply の中で chezmoi が通知コマンドを置き直す。**このファイルを編集するとスキル名の一覧に当たる実ディレクトリが再び消えるので、触るなら影響を確かめること。**
 - Windows ネイティブはハーネスの対象外。`dot_claude/settings.json.tmpl`（通知の hook 入り）と `dot_claude/skills/set-workspace-theme/` は Windows だけに配る**凍結した写し**。

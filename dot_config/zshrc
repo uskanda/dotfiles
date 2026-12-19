@@ -10,9 +10,9 @@ if [ -x "$HOME/.codeium/windsurf/bin/windsurf" ]; then
   export PATH="$HOME/.codeium/windsurf/bin:$PATH"
 fi
 
-# mise: Node / Python のランタイム管理（nvm / pyenv の後継。uskn-harness の run_once が入れる）。
+# mise: Node / Python のランタイム管理（nvm / pyenv の後継。run_after_uskn-harness.sh が入れる）。
 # shims 方式なので非対話シェル（エージェントの hook など）からも node / python が解決できる。
-# グローバル既定（node@24 など）は `uskn-harness sync` が `mise use -g` で書く。
+# グローバル既定（node など）は端末ごとに `mise use -g` で決める（旧ハーネスの sync が書いていた）。
 if [[ -x "$HOME/.local/bin/mise" ]]; then
   eval "$("$HOME/.local/bin/mise" activate zsh --shims)"
 fi

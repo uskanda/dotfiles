@@ -553,23 +553,29 @@ prefix は `C-b` ではなく **`C-j`**、マウス操作 on、履歴 50000 行�
 
 Claude Code 設定 (~/.claude)
 -----------------------------
-Linux、macOS、WSLの `~/.claude` は、[uskn-harness](https://github.com/uskanda/uskn-harness) が管理する（uskn-harnessのADR-0006）。
-dotfilesが持つのは、ハーネスを導入してsyncを呼ぶ `run_after_uskn-harness.sh.tmpl` だけである。
-このスクリプトは `chezmoi apply` のたびに、ファイルの適用の後に走る。
+Linux、macOS、WSLの `~/.claude` は、[uskn-harness](https://github.com/uskanda/uskn-harness) が管理する（uskn-harnessのADR-0005）。
+dotfilesが持つのは、ハーネスを導入する `run_after_uskn-harness.sh.tmpl` だけである。
+このスクリプトは `chezmoi apply` のたびに、ファイルの適用の後に走り、次のことをする。
+
+1. `~/.local/share/uskn-harness` にハーネスの `stable` をcloneし、既にあれば `stable` へ進める（`~/repos/uskn-harness` へのsymlinkなら触らない）
+2. `claude` があれば、marketplace `uskanda/uskn-harness#stable` とプラグイン `uskn-harness@uskn-harness` を一度だけ登録する
+3. ハーネスのコミットが変わったときだけ、端末で `uskn-harness install` を実行する。installは差分を示して `[y/N]` を尋ねるので、書くかどうかは人が決める。端末でないときは、実行のコマンドを1行出すだけにする
+
+失敗してもapplyは止めない（警告だけ出し、次のapplyでやり直す）。
 
 | もの | 配り手 | 置き場 |
 | --- | --- | --- |
-| `~/.claude/settings.json` | ハーネスのsyncが設定断片をマージする | 設定断片はハーネスの `templates/user/settings.json` |
-| 端末ごとの上書き（以前の `[data.claude] model`） | ユーザーが書く | `~/.config/uskn-harness/settings.json`（端末別設定） |
-| スキル、プラグイン、ユーザー層の `CLAUDE.md` | ハーネスのsyncがsymlinkとコピーを置く | ハーネスの `skills/`、`plugins/`、`templates/user/` |
+| `~/.claude/settings.json`、ユーザー層の `CLAUDE.md`、外部のスキル、スキルが使う道具 | ハーネスの `install`（人が差分を見て承認する） | ハーネスの `tiers/`、`templates/user/`、`versions.txt` |
+| ハーネスのスキル（`/spec`、`/ok` など） | ハーネスのプラグイン `uskn-harness@uskn-harness` | ハーネスの `plugin/` |
 | 読み上げ通知（claude-notify一式） | dotfiles（chezmoi） | `dot_local/bin/`、`dot_claude/skills/claude-notify/`。下の「読み上げ通知」 |
 | chezmoi-merge、sync-claude-settings | このリポジトリのプロジェクト層 | `.claude/skills/`（chezmoiは先頭が `.` の名前を配らない） |
 | PowerShellのchezmoi系の許可 | このリポジトリのプロジェクト層 | `.claude/settings.json` |
 
-- settings.jsonの設定断片のキーは、syncのたびにハーネスの値へ戻る。`/model` や `/effort` で変えた値は、次の `chezmoi apply` までしか残らない。残したい値は端末別設定に書く
+- 旧版（v1）の `uskn-harness sync` は2026-12-12の作り直しで無くなった。呼ばないこと。v1のsyncは `~/.claude/skills/uskn-notify` を置き、読み上げのhookを二重に登録させていた
+- installで断った差分は、ハーネスのコミットが変わるまで尋ね直さない。やり直すときは `~/.local/share/uskn-harness/bin/uskn-harness install` を手で打つ。尋ねたコミットは `~/.local/state/uskn-harness/dotfiles-offered` に持つ
 - `.chezmoiignore` は、Windows以外で `.claude/` を除外し、読み上げ通知の `skills/claude-notify` と `skills/notify-kana` だけを通す。除外が漏れると、chezmoiがハーネスの置いたファイルを上書きする
-- dotfilesが以前置いたコピーは、`run_onchange_before_remove-migrated-claude-skills.sh.tmpl` が消す。消すのは実ファイルと実ディレクトリだけで、syncのsymlinkは残す。`.chezmoiremove` はapplyのたびに消すので使わない
-- ずれの確認は `uskn-harness doctor`、適用前の確認は `uskn-harness sync --dry-run` で行う
+- dotfilesが以前置いたコピーは、`run_onchange_before_remove-migrated-claude-skills.sh.tmpl` が消す。消すのは実ファイルと実ディレクトリだけで、symlinkは残す。`.chezmoiremove` はapplyのたびに消すので使わない
+- ずれの確認は `uskn-harness doctor`、適用前の確認は `uskn-harness install --dry-run` で行う
 
 ### Windows ネイティブ
 
@@ -1083,7 +1089,7 @@ claude-notify A & claude-notify B & wait   # A が鳴り終わってから B が
 ### 経緯
 
 2026-10にuskn-harnessのプラグインuskn-notifyへ移したが、2026-12のハーネスの作り直しで外れたので、dotfilesに戻した。
-古いハーネスのcheckoutがまだ `uskn-harness sync` を走らせている端末では、`~/.claude/skills/uskn-notify` のsymlinkも残っていて、hookが二重に走る。重複は5秒の重複除けで1回になるが、気になるなら `rm ~/.claude/skills/uskn-notify` で外す。
+v1のハーネスの `uskn-harness sync` を走らせたことのある端末では、`~/.claude/skills/uskn-notify` が残っていて、hookが二重に走る（今の `run_after_uskn-harness.sh.tmpl` はsyncを呼ばないので、新たには作られない）。重複は5秒の重複除けで1回になるが、気になるなら `rm ~/.claude/skills/uskn-notify` で外す。
 
 Windows での発話（env1 / env2 / env3）
 -----------------------------
