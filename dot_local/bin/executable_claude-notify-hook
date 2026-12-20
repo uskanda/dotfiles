@@ -15,6 +15,23 @@
 # speak for genuine confirmation requests and stay silent for the known noise.
 
 KIND="${1:-}"
+
+# Sessions started from a Claude project thread (the desktop app runs them as
+# child sessions on this Mac) stay silent. They end a turn on every message the
+# thread receives, so "完了" went off back-to-back, and the project UI already
+# tells the user when a thread needs them. Observed env in such a session:
+# CLAUDE_CODE_ENTRYPOINT=claude-desktop (same as a normal desktop session) plus
+# CLAUDE_CODE_CHILD_SESSION=1 (a cloud project thread also sets
+# CLAUDE_CODE_PROJECTS_SESSION). Set CLAUDE_NOTIFY_CHILD_SESSIONS=1 to speak anyway.
+if { [ "${CLAUDE_CODE_CHILD_SESSION:-}" = "1" ] || [ -n "${CLAUDE_CODE_PROJECTS_SESSION:-}" ]; } \
+   && [ "${CLAUDE_NOTIFY_CHILD_SESSIONS:-}" != "1" ]; then
+  if [ -e "$HOME/.claude/notify-hook-debug.on" ]; then
+    printf '%s kind=%s SILENT (child session %s)\n' "$(date '+%FT%T')" "$KIND" \
+      "${CLAUDE_CODE_SESSION_ID:-?}" >> "$HOME/.claude/notify-hook-debug.log" 2>/dev/null || true
+  fi
+  [ -t 0 ] || cat >/dev/null 2>&1
+  exit 0
+fi
 # Resolve sibling scripts relative to THIS file rather than $HOME. When ~/.claude
 # is bind-mounted from the Mac into a devcontainer, settings.json carries the
 # Mac's absolute hook path (/Users/<me>/.local/bin/claude-notify-hook), but $HOME
@@ -65,10 +82,21 @@ dlog() {
 }
 
 # Repo name = basename of the git toplevel for the hook cwd (empty if none).
+# A linked worktree (the desktop app's <repo>/.claude/worktrees/<random-name>,
+# or any `git worktree add`) is named after its main repository, not after the
+# worktree directory: "jovial-hawking-7cf2ac" tells the listener nothing.
 repo_name() {
-  local top
-  top="$(git -C "${CWD:-$PWD}" rev-parse --show-toplevel 2>/dev/null)"
-  [ -n "$top" ] && basename "$top"
+  local dir="${CWD:-$PWD}" top common
+  top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  [ -n "$top" ] || return 0
+  common="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+  case "$common" in
+    */.git) top="${common%/.git}" ;;            # worktree of a normal repo
+    *) case "$top" in                           # old git without --path-format
+         */.claude/worktrees/*) top="${top%%/.claude/worktrees/*}" ;;
+       esac ;;
+  esac
+  basename "$top"
 }
 
 case "$KIND" in

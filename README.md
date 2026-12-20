@@ -1033,6 +1033,15 @@ VOICEVOX ENGINEが `localhost:50021` で応答すればVOICEVOXで、無けれ�
 | `claude-notify-kana [message]` | 英単語をカタカナにする。`claude-notify` が発話の前に通す |
 | `install-voicevox-engine`、`install-kanalizer` | VOICEVOX ENGINE（macOS、約1.8GB）とkanalizerを入れる（opt-in） |
 
+### プロジェクトのスレッドは鳴らさない
+
+Claudeのプロジェクトのスレッドから起動されたセッション（デスクトップアプリがこのマシンで子セッションとして動かすもの）は読み上げない。
+スレッドは届いたメッセージごとにターンを終えるので「完了」が連続し、しかも呼び出しはスレッド側のUIが知らせるため。
+見分けは環境変数 `CLAUDE_CODE_CHILD_SESSION=1`（クラウドのスレッドは `CLAUDE_CODE_PROJECTS_SESSION`）。`CLAUDE_CODE_ENTRYPOINT` は普段のデスクトップセッションと同じ `claude-desktop` なので使えない。
+鳴らしたいときは `CLAUDE_NOTIFY_CHILD_SESSIONS=1`。
+
+読み上げるリポジトリ名は、worktree（デスクトップアプリの `<repo>/.claude/worktrees/<ランダム名>` など）では本体のリポジトリ名にする。
+
 ### 同時に鳴ったとき
 
 通知の目的は端末へ注意を向けることなので、重なった通知は待たずに捨てる。
