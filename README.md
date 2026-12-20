@@ -557,8 +557,8 @@ Linux、macOS、WSLの `~/.claude` は、[uskn-harness](https://github.com/uskan
 dotfilesが持つのは、ハーネスを導入する `run_after_uskn-harness.sh.tmpl` だけである。
 このスクリプトは `chezmoi apply` のたびに、ファイルの適用の後に走り、次のことをする。
 
-1. `~/.local/share/uskn-harness` にハーネスの `stable` をcloneし、既にあれば `stable` へ進める（`~/repos/uskn-harness` へのsymlinkなら触らない）
-2. `claude` があれば、marketplace `uskanda/uskn-harness#stable` とプラグイン `uskn-harness@uskn-harness` を一度だけ登録する
+1. `~/.local/share/uskn-harness` にハーネスの `main` をcloneし、既にあれば最新の `main` へdetachで進める。このcloneは手で直す場所ではないので、追跡しているファイルの編集は捨てて進める（`~/repos/uskn-harness` へのsymlinkなら触らない）。他のユーザーの所有のファイル（`sudo` で走らせた名残のroot所有の `.git` など）があると、直し方（`sudo chown -R`）を警告に出して更新を飛ばす
+2. `claude` があれば、marketplace `uskanda/uskn-harness#main` とプラグイン `uskn-harness@uskn-harness` を一度だけ登録する。marketplaceが別の参照（以前の `#stable`）で登録されていたら、`#main` で登録し直してプラグインを入れ直す
 3. ハーネスのコミットが変わったときだけ、端末で `uskn-harness install` を実行する。installは差分を示して `[y/N]` を尋ねるので、書くかどうかは人が決める。端末でないときは、実行のコマンドを1行出すだけにする
 
 失敗してもapplyは止めない（警告だけ出し、次のapplyでやり直す）。
@@ -571,6 +571,7 @@ dotfilesが持つのは、ハーネスを導入する `run_after_uskn-harness.sh
 | chezmoi-merge、sync-claude-settings | このリポジトリのプロジェクト層 | `.claude/skills/`（chezmoiは先頭が `.` の名前を配らない） |
 | PowerShellのchezmoi系の許可 | このリポジトリのプロジェクト層 | `.claude/settings.json` |
 
+- ハーネスは更新が頻繁なので、評価を通ったコミットだけが進む `stable` ではなく `main` を追う（2026-12-20）。`stable` を追っていたころは、cloneやmarketplaceが古い参照に残り、適用がずれた
 - 旧版（v1）の `uskn-harness sync` は2026-12-12の作り直しで無くなった。呼ばないこと。v1のsyncは `~/.claude/skills/uskn-notify` を置き、読み上げのhookを二重に登録させていた
 - installで断った差分は、ハーネスのコミットが変わるまで尋ね直さない。やり直すときは `~/.local/share/uskn-harness/bin/uskn-harness install` を手で打つ。尋ねたコミットは `~/.local/state/uskn-harness/dotfiles-offered` に持つ
 - `.chezmoiignore` は、Windows以外で `.claude/` を除外し、読み上げ通知の `skills/claude-notify` と `skills/notify-kana` だけを通す。除外が漏れると、chezmoiがハーネスの置いたファイルを上書きする
