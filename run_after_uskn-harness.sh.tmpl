@@ -1,7 +1,9 @@
 {{- if ne .chezmoi.os "windows" -}}
 #!/usr/bin/env bash
-# Keep the uskn harness (v2) in place on every `chezmoi apply`: clone or update it, register its plugin, and offer
-# `uskn-harness install` once per harness commit at a terminal.
+# Keep the uskn harness (v2) in place on every `chezmoi apply`: bring the clone to the latest main, register its
+# plugin from main, and offer `uskn-harness install` once per harness commit at a terminal.
+# The harness changes often, so dotfiles follows main rather than the eval-gated `stable` ref: a clone or marketplace
+# left on another ref drifted away from the install it was asked to apply (2026-12-20, the owner's decision).
 # v2 writes the user layer only when a person runs `install` and agrees to the diff it shows (uskn-harness ADR-0005),
 # so this script never passes --yes. v1's `uskn-harness sync` is gone; never call it (it linked
 # ~/.claude/skills/uskn-notify and made the notification hooks run twice).
@@ -11,7 +13,7 @@ set -uo pipefail
 export HOME="${CHEZMOI_DEST_DIR:-$HOME}"
 H="$HOME/.local/share/uskn-harness"
 REPO=https://github.com/uskanda/uskn-harness.git
-REF=stable   # the ref the plugin's marketplace follows too
+REF=main   # the clone and the plugin's marketplace both follow it
 STAMP="${XDG_STATE_HOME:-$HOME/.local/state}/uskn-harness/dotfiles-offered"
 warn() { echo "uskn-harness: $*" >&2; }
 
@@ -32,10 +34,15 @@ if [ ! -e "$H" ]; then
     git clone --quiet --branch "$REF" "$REPO" "$H" || { warn "clone failed; the next chezmoi apply tries again"; exit 0; }
   fi
 elif [ ! -L "$H" ]; then
-  # Detach to the fetched ref rather than pull: v1 clones track a main whose history was rewritten in v2.
-  # checkout refuses to overwrite local edits, so those survive and only the update is skipped.
-  if git -C "$H" fetch --quiet origin "$REF"; then
-    git -C "$H" checkout --quiet --detach FETCH_HEAD || warn "$H has local changes; not updated"
+  # This clone is a cache of the remote; development happens in ~/repos/uskn-harness (the link above). So it always
+  # becomes the fetched main: detach rather than pull (v1 clones track a main whose history was rewritten in v2),
+  # and --force drops edits to tracked files, which would otherwise block the update and leave the clone behind.
+  # Files owned by another user (a `sudo` run once left root-owned objects in .git) make the fetch fail; say how to
+  # fix that instead of a bare "fetch failed".
+  if [ -n "$(find "$H/" ! -user "$(id -u)" -print -quit 2>/dev/null)" ]; then
+    warn "$H has files owned by another user; run: sudo chown -R $(id -un) $H"
+  elif git -C "$H" fetch --quiet origin "$REF"; then
+    git -C "$H" checkout --quiet --force --detach FETCH_HEAD || warn "could not check out $REF in $H"
   else
     warn "fetch failed; using the clone as it is"
   fi
@@ -47,8 +54,15 @@ if ! grep -q '^  install)' "$H/bin/uskn-harness" 2>/dev/null; then
 fi
 
 # The plugin carries the skills. Register the marketplace and the plugin once; Claude Code updates them after that.
+# A marketplace registered on another ref (`#stable` before 2026-12-20) is registered again on $REF. Removing it
+# uninstalls its plugins, so the install below puts the plugin back.
 if command -v claude >/dev/null; then
-  if ! claude plugin marketplace list 2>/dev/null | grep -q 'uskn-harness'; then
+  markets=$(claude plugin marketplace list 2>/dev/null)
+  if grep -q 'uskanda/uskn-harness@' <<<"$markets" && ! grep -q "uskanda/uskn-harness@$REF)" <<<"$markets"; then
+    claude plugin marketplace remove uskn-harness || warn "marketplace remove failed"
+    markets=$(claude plugin marketplace list 2>/dev/null)
+  fi
+  if ! grep -q '> uskn-harness$' <<<"$markets"; then
     claude plugin marketplace add "uskanda/uskn-harness#$REF" || warn "marketplace add failed"
   fi
   if ! claude plugin list 2>/dev/null | grep -q 'uskn-harness@uskn-harness'; then
