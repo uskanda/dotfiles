@@ -678,6 +678,25 @@ chezmoi-merge "tmux だけ"  # 初回プロンプトに補足を足す
   WSL 側の chezmoi は `/home/<user>` を管理するので、Windows のプロファイルではなく
   WSL の dotfiles を同期してしまい、意図と逆になる。
 
+### `zsh-plugins-update`
+
+zinit 本体と、入っている zsh プラグイン（annex を含む）をまとめて最新にする。WSL / Linux / macOS 用。
+
+```bash
+zsh-plugins-update       # 更新のあるものを一覧に出し、まとめて更新する
+zsh-plugins-update -n    # 更新の有無を見るだけ
+```
+
+* **更新は自動では行われない。** `zshrc` は版を固定していないが、zinit が取得するのは初回だけなので、
+  打たない限り端末ごとに導入時点の版で止まる（2026-12 に aimac の zsh-autocomplete が 9 月の版のままで、
+  上流で修正済みの不具合を踏んでいた）。
+* **開いているシェルには反映されない。** 更新後、シェル（tmux のペイン）ごとに `exec zsh` を打つ。
+* zinit は `git pull` に失敗しても 0 を返すことがあるので、更新の前後で HEAD と上流を比べて判定する。
+  1 件でも失敗すれば終了ステータスは 1 で、更新に失敗したときは zinit のログの場所を出す。
+  プラグインのファイルを手で書き換えていると失敗する（変更は捨てない）。
+* 一覧に出すのは git で入れたものだけ。snippet と GitHub Releases 由来のもの（今は使っていない）も、
+  ほかに更新があって `zinit update --all` が走るときには一緒に更新される。
+
 ### `lmstudio-to-ollama`
 
 LM Studio がダウンロード済みの GGUF を Ollama 側にも登録する。

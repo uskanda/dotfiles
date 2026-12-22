@@ -1,0 +1,117 @@
+#!/usr/bin/env zsh
+# zsh-plugins-update: zinit 本体と zsh プラグインをまとめて最新にする。
+#
+# Usage:
+#   zsh-plugins-update       # 更新のあるものを一覧に出し、まとめて更新する
+#   zsh-plugins-update -n    # 更新の有無を見るだけ（作業ツリーは変えない）
+#
+# 終了ステータス: 0 = 成功 / 1 = 確認か更新に失敗したものがある / 2 = 使い方の誤り
+#
+# zinit は本体（self-update）とプラグイン（update --all）でコマンドが分かれているうえ、
+# git pull に失敗しても（ローカル変更がある、ネットワークに届かない等）0 を返すことがある。
+# そのため zinit の終了ステータスは当てにせず、更新の前後で HEAD と上流を比べて判定する。
+
+emulate -L zsh
+setopt extended_glob no_unset pipe_fail
+
+die() { print -ru2 -- "zsh-plugins-update: $2"; exit $1 }
+
+integer dry_run=0
+while (( $# )); do
+  case $1 in
+    -n|--dry-run) dry_run=1 ;;
+    -h|--help) print -r -- "Usage: zsh-plugins-update [-n|--dry-run]"; exit 0 ;;
+    *) die 2 "不明な引数です: $1（-n で確認だけ）" ;;
+  esac
+  shift
+done
+
+# zshrc が読んでいるのと同じ場所。
+zinit_bin="$HOME/.local/share/zinit/zinit.git"
+[[ -r $zinit_bin/zinit.zsh ]] || die 1 "zinit がありません（$zinit_bin）。dotfiles の ./setup を先に実行してください。"
+(( $+commands[git] )) || die 1 "git が見つかりません。"
+
+# 認証待ちで固まらせない（消えたリポジトリは GitHub が認証を求めてくる）。
+export GIT_TERMINAL_PROMPT=0
+
+# プラグインの置き場は zinit 自身に答えさせる（XDG_DATA_HOME などで変わるため）。
+plugins_dir="$(zsh -fc 'source "$1/zinit.zsh" && print -r -- "$ZINIT[PLUGINS_DIR]"' zsh "$zinit_bin")" ||
+  die 1 "zinit を読み込めません。"
+
+typeset -a repos
+repos=( $zinit_bin $plugins_dir/*(N/e:'[[ -e $REPLY/.git ]]':) )
+
+name_of() {
+  if [[ $1 == $zinit_bin ]]; then REPLY="zinit 本体"; else REPLY=${${1:t}/---//}; fi
+}
+head_of() { git -C $1 log -1 --date=short --format='%h (%cd)' $2 }
+behind() { git -C $1 rev-list --count 'HEAD..@{u}' 2>/dev/null }
+
+# --- 確認 ---
+print -r -- "更新を確認しています（${#repos} 件）..."
+typeset -A pids old
+for repo in $repos; do
+  git -C $repo fetch --quiet </dev/null >/dev/null 2>&1 &
+  pids[$repo]=${!}  # 連想配列への代入では $! が展開されない（zsh 5.9）ので波括弧が要る
+done
+
+integer failed=0
+typeset -a outdated
+for repo in $repos; do
+  name_of $repo; name=$REPLY
+  if ! wait $pids[$repo]; then
+    print -r -- "  ✗ $name: 上流を取得できませんでした"
+    failed+=1
+  elif ! n=$(behind $repo); then
+    print -r -- "  - $name: 追跡ブランチが無いので対象外"
+  elif (( n == 0 )); then
+    print -r -- "  ✓ $name: 最新 $(head_of $repo HEAD)"
+  else
+    print -r -- "  ↑ $name: $n コミット遅れ $(head_of $repo HEAD) → $(head_of $repo '@{u}')"
+    outdated+=( $repo )
+    old[$repo]=$(git -C $repo rev-parse HEAD)
+  fi
+done
+
+if (( dry_run || ! $#outdated )); then
+  exit $(( failed > 0 ))
+fi
+
+# --- 更新 ---
+# 本体とプラグインは別プロセスで動かし、プラグインの更新は必ず新しい本体で行う。
+# zinit の出力はログへ逃がす。zinit は 1 件ごとに `sleep 20` を裏に残して stdout を
+# 掴ませるので、そのまま流すとパイプで受けたときに 20 秒終わらなくなる。
+log="$(mktemp "${TMPDIR:-/tmp}/zsh-plugins-update.XXXXXX")" || die 1 "ログを作れません。"
+print -r -- ""
+print -r -- "更新しています..."
+zsh -fc 'source "$1/zinit.zsh" && zinit self-update' zsh "$zinit_bin" </dev/null >>$log 2>&1
+# annex は ice の後処理（sbin など）を担うので、zshrc と同じく先に読み込んでおく。
+zsh -fc '
+  source "$1/zinit.zsh" || exit 1
+  for annex in $ZINIT[PLUGINS_DIR]/zdharma-continuum---zinit-annex-*(N/:t); do
+    zinit light ${annex/---//}
+  done
+  zinit update --all
+' zsh "$zinit_bin" </dev/null >>$log 2>&1
+
+integer update_failed=0
+for repo in $outdated; do
+  name_of $repo; name=$REPLY
+  if n=$(behind $repo) && (( n == 0 )); then
+    print -r -- "  ✓ $name: $(head_of $repo $old[$repo]) → $(head_of $repo HEAD)"
+  else
+    print -r -- "  ✗ $name: 更新できませんでした。git -C ${(q)repo} status で確認してください"
+    update_failed+=1
+  fi
+done
+
+if (( update_failed )); then
+  print -r -- "zinit のログ: $log"
+else
+  rm -f -- "$log"
+fi
+if (( update_failed < $#outdated )); then
+  print -r -- ""
+  print -r -- "開いているシェルには反映されません。シェルごとに exec zsh を実行してください。"
+fi
+exit $(( failed + update_failed > 0 ))
