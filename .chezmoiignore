@@ -82,6 +82,8 @@ openspec
 {{ if eq .chezmoi.os "windows" }}
 # kanalizer の venv は bin/python3 を前提にしている（Windows の venv は Scripts/）。
 .local/bin/install-kanalizer
+# Windows ネイティブには zsh も zinit も無い。
+.local/bin/zsh-plugins-update
 {{ end }}
 {{ if ne .chezmoi.os "windows" }}
 .config/claude-notify/*
