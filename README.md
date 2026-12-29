@@ -461,6 +461,32 @@ tmux 本体は [dot_Brewfile](dot_Brewfile) で入る。
 prefix は `C-b` ではなく **`C-j`**、マウス操作 on、履歴 50000 行。分割は `prefix |`
 （横）/ `prefix -`（縦）で、ペイン移動は `prefix h/j/k/l`。`prefix r` で再読み込み。
 
+### WezTerm との連携
+
+tmux は接続先（WSL / リモート / `aimini`）に 1 つあるだけで、WezTerm 側には無い。
+その前提で、WezTerm から tmux を同じ指の動きで扱えるようにしてある。
+
+| キー（macOS / Windows） | tmux の中 | tmux の外 |
+| ---- | ---- | ---- |
+| `Cmd+T` / `Ctrl+Shift+T` | 新規ウィンドウ（`prefix c`） | WezTerm の新規タブ |
+| `Cmd+W` / `Ctrl+Shift+W` | ウィンドウを閉じる（`prefix &`、y/n 確認あり） | タブを閉じる |
+| `Cmd+1`〜`9` / `Ctrl+Shift+1`〜`9` | 番号のウィンドウへ | 番号のタブへ |
+| `Cmd+Shift+[` `]` / `Ctrl+Tab`、`Ctrl+Shift+Tab` | 前 / 次のウィンドウ（`prefix p` / `n`） | 前 / 次のタブ |
+| `Shift+Enter` | 改行（`ESC` + `CR` を送る。Claude Code の入力欄用） | 同じ |
+
+* **「tmux の中か」は zsh が知らせる。** [dot_config/zshrc](dot_config/zshrc) の
+  `wezterm-report-tmux` がプロンプトのたびに user var `IN_TMUX` を送り、
+  [dot_wezterm.lua](dot_wezterm.lua) の `tmux_or` がそれを見て分岐する。tmux の中からは
+  `allow-passthrough on` を通るので **tmux 3.3 以降**が要る。知らせが届かないペイン
+  （PowerShell、この zshrc を配っていないホスト、古い tmux）は WezTerm のタブ操作のまま。
+  今の値は WezTerm のデバッグオーバーレイ（`Ctrl+Shift+L`）で
+  `window:active_pane():get_user_vars()` を打てば見える。
+* **tmux の中で WezTerm のタブを作りたいとき**はランチャ（`Ctrl+Shift+D`）から開く。
+* **prefix を変えるときは `dot_wezterm.lua` の `TMUX_PREFIX` も変える**（今は `C-j` = `\x0a`）。
+* **ドラッグで選んだ範囲は、離してもハイライトが残る。** コピーは離した時点で済んでいる
+  （OSC52）。コピーモードに残るので、抜けるには `Esc` か `q`。クリックは選択だけ解除する。
+* リンク（OSC 8）と波線などの下線装飾は `terminal-features` で通してある。
+
 ### ウィンドウ名（タブ名）
 
 `automatic-rename-format` で次のように出る。

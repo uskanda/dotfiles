@@ -170,6 +170,74 @@ config.keys = {
     mods = 'CTRL|SHIFT',
     action = act.ShowLauncherArgs { flags = 'FUZZY|LAUNCH_MENU_ITEMS|DOMAINS' },
   },
+  -- Shift+Enter で「ESC + CR」（= Alt+Enter と同じ列）を送る。Claude Code の入力欄は
+  -- これを改行として受ける。WezTerm 単体なら Shift+Enter をそのまま判別できるが、
+  -- tmux を挟むと修飾が落ちてただの Enter になるので、tmux を素通りする列に直す。
+  { key = 'Enter', mods = 'SHIFT', action = act.SendString '\x1b\r' },
 }
+
+-- ---------------------------------------------------------------------------
+-- タブ操作のキーを、tmux の中では tmux のウィンドウ操作にする
+-- ---------------------------------------------------------------------------
+-- tmux は接続先（WSL / リモート / aimini）にあり、ウィンドウ管理はそちらが持つ。
+-- 一方 Cmd+T などは WezTerm のタブを作るので、tmux の中で押すと「tmux の外に
+-- もう 1 枚」が出来てしまう。そこで、ペインが tmux の中にいるときだけ同じキーを
+-- tmux の操作（prefix + キー）として送り、どこにいても同じ指の動きにする。
+--
+-- 「tmux の中か」は zshrc の wezterm-report-tmux がプロンプトのたびに user var
+-- IN_TMUX（1 / 0）で知らせてくる（tmux の中からは allow-passthrough を通る）。
+-- フォアグラウンドのプロセス名では判定できない: WSL は wslhost.exe、ssh 先は
+-- ssh-reconnect にしか見えない。知らせが来ていないペイン（PowerShell、zshrc を
+-- 配っていないホスト）は IN_TMUX が nil なので、WezTerm 既定の動作のままになる。
+--
+-- TMUX_PREFIX は tmux.conf の prefix（C-j = LF）と揃えること。
+local TMUX_PREFIX = '\x0a'
+
+local function tmux_or(tmux_key, fallback)
+  return wezterm.action_callback(function(window, pane)
+    local ok, vars = pcall(function() return pane:get_user_vars() end)
+    if ok and vars and vars.IN_TMUX == '1' then
+      window:perform_action(act.SendString(TMUX_PREFIX .. tmux_key), pane)
+    else
+      window:perform_action(fallback, pane)
+    end
+  end)
+end
+
+-- 上書きする (key, mods) は WezTerm の既定（`wezterm show-keys`）と同じ組にする。
+-- 既定は同じ操作を大文字 / 記号の別表記でも登録しているので、片方だけ上書きすると
+-- キーボード配列によって効いたり効かなかったりする。
+local function bind_all(pairs_, action)
+  for _, km in ipairs(pairs_) do
+    table.insert(config.keys, { key = km[1], mods = km[2], action = action })
+  end
+end
+
+-- 新規: Cmd+T / Ctrl+Shift+T → prefix c
+bind_all(
+  { { 't', 'SUPER' }, { 't', 'CTRL|SHIFT' }, { 'T', 'CTRL' }, { 'T', 'CTRL|SHIFT' } },
+  tmux_or('c', act.SpawnTab 'CurrentPaneDomain'))
+-- 閉じる: Cmd+W / Ctrl+Shift+W → prefix &（tmux 側が y/n を尋ねる）
+bind_all(
+  { { 'w', 'SUPER' }, { 'w', 'CTRL|SHIFT' }, { 'W', 'CTRL' }, { 'W', 'CTRL|SHIFT' } },
+  tmux_or('&', act.CloseCurrentTab { confirm = true }))
+-- 前へ / 次へ: Cmd+Shift+[ ]、Ctrl+(Shift+)Tab、Ctrl+PageUp/PageDown → prefix p / n
+bind_all(
+  { { '[', 'SUPER|SHIFT' }, { '{', 'SUPER' }, { '{', 'SUPER|SHIFT' },
+    { 'Tab', 'CTRL|SHIFT' }, { 'PageUp', 'CTRL' } },
+  tmux_or('p', act.ActivateTabRelative(-1)))
+bind_all(
+  { { ']', 'SUPER|SHIFT' }, { '}', 'SUPER' }, { '}', 'SUPER|SHIFT' },
+    { 'Tab', 'CTRL' }, { 'PageDown', 'CTRL' } },
+  tmux_or('n', act.ActivateTabRelative(1)))
+-- 番号で選ぶ: Cmd+1〜9 / Ctrl+Shift+1〜9 → prefix 1〜9（tmux.conf は base-index 1）。
+-- tmux の外では既定どおり 9 が「最後のタブ」。記号は US 配列で Shift+数字が出す文字。
+local shifted = { '!', '@', '#', '$', '%', '^', '&', '*', '(' }
+for i = 1, 9 do
+  local n = tostring(i)
+  bind_all(
+    { { n, 'SUPER' }, { n, 'CTRL|SHIFT' }, { shifted[i], 'CTRL' }, { shifted[i], 'CTRL|SHIFT' } },
+    tmux_or(n, act.ActivateTab(i == 9 and -1 or i - 1)))
+end
 
 return config
