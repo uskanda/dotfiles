@@ -74,6 +74,8 @@ chezmoi edit ~/.some-file
 - 設定ファイルは [dot_config/tmux/tmux.conf](dot_config/tmux/tmux.conf) → `~/.config/tmux/tmux.conf`。この置き場所を読むのは **tmux 3.1 以降**。それより古い tmux のホストでは読まれず既定設定になるので、prefix が `C-b` のままなら真っ先にバージョンを疑う（`tmux -V`）。
 - **ペインの環境変数は生成時点で凍る。** `ssh -X` で入り直しても、開きっぱなしのペインの `DISPLAY` は古い値のまま（tmux サーバを `-X` なしの `ssh` で立てていれば空）で、X アプリが `cannot open display` になる。`update-environment` が更新するのは attach 時の**セッション環境**だけで、既に走っているペインのシェルには届かない。[dot_config/zshrc](dot_config/zshrc) の `tmux-refresh-env`（`preexec` フック）が `DISPLAY` / `XAUTHORITY` / `SSH_AUTH_SOCK` / `SSH_CONNECTION` をコマンドの実行直前に引き直してこれを吸収している。**`precmd` に移さないこと** — precmd はコマンドが終わってから走るので attach 直後の 1 発目が古い環境のままになる（空 Enter は `accept-line-or-ls` が `zle reset-prompt` を呼ぶだけなので precmd も走らない）。**引き直す変数を増やすときは `WEZTERM_*` を入れないこと** — [ssh-window.sh](dot_config/shell/ssh-window.sh) が `wezterm cli` を叩く直前に自前で引き直しており、WSL 経路では Windows 側の値が来るので二重管理が噛み合わなくなる。詳細と実測値は [README.md](README.md) の「ペインの環境変数を attach ごとに引き直す」。
 
+- **WezTerm のタブ操作キーは、tmux の中では tmux のウィンドウ操作に化ける**（Cmd+T / Cmd+W / Cmd+数字 / Cmd+Shift+[ ] と Ctrl+Shift 系）。3 ファイルが組になっている: [dot_config/zshrc](dot_config/zshrc) の `wezterm-report-tmux`（precmd で user var `IN_TMUX` を送る）、[dot_config/tmux/tmux.conf](dot_config/tmux/tmux.conf) の `allow-passthrough on`（tmux 3.3 以降）、[dot_wezterm.lua](dot_wezterm.lua) の `tmux_or`。**prefix を変えたら `TMUX_PREFIX` も変えること。** 上書きする (key, mods) の組は `wezterm show-keys` の既定と揃えてあり、減らすと配列によって既定のタブ操作が顔を出す。**判定をプロセス名に変えないこと** — WSL は `wslhost.exe`、ssh 先は `ssh-reconnect` にしか見えない。
+
 ## 独自コマンドと PATH（`~/.local/bin`）
 
 自作コマンドの置き場は [dot_local/bin/](dot_local/bin/) 一箇所で、`chezmoi apply` により

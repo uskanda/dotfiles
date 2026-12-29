@@ -173,6 +173,25 @@ function reset-terminal-reporting() {
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd reset-terminal-reporting
 
+# このペインが tmux の中かどうかを WezTerm へ知らせる (user var IN_TMUX = 1 / 0)。
+# ~/.wezterm.lua はこれを見て、タブ操作のキー (Cmd+T / Cmd+W / Cmd+数字 等) を
+# tmux の中では tmux のウィンドウ操作として送る。
+#
+# プロンプトのたびに送り直すのは、状態が変わる瞬間 (tmux を抜けた、ssh 先から戻った)
+# を個別に拾わなくても、次のプロンプトで必ず正しい値に戻るため。
+# tmux の中からは DCS passthrough で包む (tmux.conf の allow-passthrough on が要る。
+# 無い / 古い tmux では tmux が捨てるだけで、キーは WezTerm のタブ操作のままになる)。
+# 値は base64 (MQ== は 1、MA== は 0)。WezTerm 以外の端末はこの OSC を読み捨てる。
+function wezterm-report-tmux() {
+  [[ "$TERM" == "dumb" || "$TERM_PROGRAM" == "vscode" ]] && return 0
+  if [[ -n "$TMUX" ]]; then
+    printf '\ePtmux;\e\e]1337;SetUserVar=IN_TMUX=MQ==\a\e\\'
+  else
+    printf '\e]1337;SetUserVar=IN_TMUX=MA==\a'
+  fi
+}
+add-zsh-hook precmd wezterm-report-tmux
+
 # tmux のペインは「生成された時点の環境変数」を持ち続ける。ssh -X で入り直しても、
 # 前回から開きっぱなしのペインの DISPLAY は古い値のまま — tmux サーバを -X なしの
 # ssh で立てていれば空 — なので、X アプリが cannot open display で落ちる（実測: ログイン
